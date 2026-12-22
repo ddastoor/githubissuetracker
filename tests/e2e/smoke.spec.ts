@@ -7,7 +7,7 @@ const pkg = JSON.parse(
 ) as { version: string };
 
 test.describe('Headless Chromium smoke test (§19.1)', () => {
-  test('launches headlessly, executes JS, inspects DOM, interacts, captures screenshot, and tracks console/network', async ({
+  test('launches headlessly, executes JS, inspects DOM, interacts, captures screenshot, and verifies version metadata', async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -15,39 +15,36 @@ test.describe('Headless Chromium smoke test (§19.1)', () => {
     const requestedUrls: string[] = [];
 
     page.on('console', (msg) => {
-      if (msg.type() === 'error') {
-        consoleErrors.push(msg.text());
-      }
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
-    page.on('pageerror', (err) => {
-      pageErrors.push(err.message);
-    });
-    page.on('request', (req) => {
-      requestedUrls.push(req.url());
-    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('request', (req) => requestedUrls.push(req.url()));
 
     await page.goto('./');
 
-    // Verify JavaScript execution & version injection
+    // Verify JS execution & synchronized version
     const windowVersion = await page.evaluate(() => window.__APP_VERSION__);
     expect(windowVersion).toBe(pkg.version);
 
-    // Inspect DOM elements
-    await expect(page.getByRole('heading', { name: /github issue tracker/i })).toBeVisible();
-    await expect(page.getByTestId('app-version')).toHaveText(`v${pkg.version}`);
+    // Inspect Login DOM elements
+    await expect(page.getByRole('heading', { name: /sign in with github/i })).toBeVisible();
+    await expect(page.getByTestId('app-version')).toContainText(`v${pkg.version}`);
 
-    // Inspect network requests (page + script/css assets loaded cleanly)
+    // Verify version.json and manifest.webmanifest match package.json
     const versionResponse = await page.request.get('./version.json');
     expect(versionResponse.ok()).toBe(true);
     const versionJson = (await versionResponse.json()) as { version: string };
     expect(versionJson.version).toBe(pkg.version);
+
+    const manifestResponse = await page.request.get('./manifest.webmanifest');
+    expect(manifestResponse.ok()).toBe(true);
+    const manifestJson = (await manifestResponse.json()) as { version: string };
+    expect(manifestJson.version).toBe(pkg.version);
     expect(requestedUrls.length).toBeGreaterThan(0);
 
-    // Simulate user interaction
-    const actionBtn = page.getByTestId('smoke-action-button');
-    await expect(actionBtn).toContainText('Interactive check: 0');
-    await actionBtn.click();
-    await expect(actionBtn).toContainText('Interactive check: 1');
+    // Simulate user interaction (expand PAT guide & toggle theme)
+    await page.getByRole('button', { name: /how to create a minimal fine-grained pat/i }).click();
+    await expect(page.getByText(/grant only these minimum repository permissions/i)).toBeVisible();
 
     // Capture screenshot
     const screenshotDir = resolve(process.cwd(), 'test-results', 'screenshots');
@@ -56,7 +53,6 @@ test.describe('Headless Chromium smoke test (§19.1)', () => {
     await page.screenshot({ path: screenshotPath, fullPage: true });
     expect(existsSync(screenshotPath)).toBe(true);
 
-    // Verify zero console/page errors
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });

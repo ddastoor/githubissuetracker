@@ -1,45 +1,126 @@
-import { useState } from 'react';
-import { getVersionInfo } from './config/version';
+import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppShell } from './components/layout/AppShell';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { LoginPage } from './pages/LoginPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { WorkspacePlaceholderPage } from './pages/WorkspacePlaceholderPage';
 
-export function App() {
-  const versionInfo = getVersionInfo();
-  const [checkedCount, setCheckedCount] = useState(0);
+function DefaultLandingRedirect() {
+  const { settings } = useSettings();
+  if (settings.defaultRepo) {
+    return <Navigate to={`/repos/${settings.defaultRepo}/issues`} replace />;
+  }
+  return <Navigate to="/repos" replace />;
+}
+
+function AuthenticatedRoutes() {
+  const { status } = useAuth();
+
+  if (status === 'initializing') {
+    return (
+      <div
+        role="status"
+        className="min-h-dvh flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-secondary)] text-sm"
+      >
+        Validating GitHub session…
+      </div>
+    );
+  }
+
+  if (status === 'unauthenticated') {
+    return (
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
 
   return (
-    <div className="min-h-dvh flex flex-col justify-between bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <header className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
-          <h1 className="text-lg font-semibold tracking-tight">GitHub Issue Tracker</h1>
-          <span
-            data-testid="app-version"
-            className="rounded-full bg-[var(--bg-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--text-secondary)]"
-          >
-            v{versionInfo.version}
-          </span>
-        </div>
-      </header>
+    <Routes>
+      <Route path="/login" element={<DefaultLandingRedirect />} />
+      <Route element={<AppShell />}>
+        <Route path="/" element={<DefaultLandingRedirect />} />
+        <Route
+          path="/repos"
+          element={
+            <WorkspacePlaceholderPage
+              title="Repositories"
+              description="Select a GitHub repository to manage its issues."
+            />
+          }
+        />
+        <Route
+          path="/issues"
+          element={
+            <WorkspacePlaceholderPage
+              title="Issues"
+              description="Browse, filter, and search GitHub Issues."
+            />
+          }
+        />
+        <Route
+          path="/repos/:owner/:repo/issues"
+          element={
+            <WorkspacePlaceholderPage
+              title="Repository Issues"
+              description="Browse, filter, and search issues in this repository."
+            />
+          }
+        />
+        <Route
+          path="/repos/:owner/:repo/issues/:number"
+          element={
+            <WorkspacePlaceholderPage
+              title="Issue Details"
+              description="Inspect and manage an individual GitHub Issue."
+            />
+          }
+        />
+        <Route
+          path="/new"
+          element={
+            <WorkspacePlaceholderPage
+              title="New Issue"
+              description="Quickly capture a new GitHub Issue."
+            />
+          }
+        />
+        <Route
+          path="/repos/:owner/:repo/new"
+          element={
+            <WorkspacePlaceholderPage
+              title="New Issue"
+              description="Quickly capture a new GitHub Issue in this repository."
+            />
+          }
+        />
+        <Route
+          path="/drafts"
+          element={
+            <WorkspacePlaceholderPage
+              title="Drafts"
+              description="Manage locally saved issue drafts."
+            />
+          }
+        />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="*" element={<DefaultLandingRedirect />} />
+      </Route>
+    </Routes>
+  );
+}
 
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center p-6 text-center">
-        <div className="w-full max-w-md rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-sm">
-          <h2 className="text-xl font-semibold">Foundation Ready</h2>
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">
-            Lightweight, mobile-first personal GitHub Issues tracker.
-          </p>
-          <button
-            type="button"
-            data-testid="smoke-action-button"
-            onClick={() => setCheckedCount((c) => c + 1)}
-            className="mt-5 inline-flex min-h-11 items-center justify-center rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-sm font-medium text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--accent-primary)] focus:ring-offset-2"
-          >
-            Interactive check: {checkedCount}
-          </button>
-        </div>
-      </main>
-
-      <footer className="border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 text-center text-xs text-[var(--text-secondary)]">
-        GitHub Issue Tracker · Version {versionInfo.version} ({versionInfo.commit})
-      </footer>
-    </div>
+export function App() {
+  return (
+    <SettingsProvider>
+      <AuthProvider>
+        <HashRouter>
+          <AuthenticatedRoutes />
+        </HashRouter>
+      </AuthProvider>
+    </SettingsProvider>
   );
 }
 

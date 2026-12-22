@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -31,7 +31,7 @@ const gitCommit = getGitCommit();
 function versionMetadataPlugin(): Plugin {
   return {
     name: 'version-metadata-sync',
-    generateBundle() {
+    generateBundle(_options, bundle) {
       const metadata = {
         name: pkg.name,
         version: pkg.version,
@@ -43,6 +43,29 @@ function versionMetadataPlugin(): Plugin {
         fileName: 'version.json',
         source: `${JSON.stringify(metadata, null, 2)}\n`,
       });
+      // Synchronize manifest.webmanifest version if emitted in bundle
+      const manifestAsset = bundle['manifest.webmanifest'];
+      if (manifestAsset && manifestAsset.type === 'asset' && typeof manifestAsset.source === 'string') {
+        try {
+          const parsed = JSON.parse(manifestAsset.source) as Record<string, unknown>;
+          parsed.version = pkg.version;
+          manifestAsset.source = `${JSON.stringify(parsed, null, 2)}\n`;
+        } catch {
+          // Leave manifest untouched if not valid JSON
+        }
+      }
+    },
+    closeBundle() {
+      // Also synchronize public/manifest.webmanifest copy written to dist/
+      const distManifest = resolve(import.meta.dirname, 'dist', 'manifest.webmanifest');
+      try {
+        const raw = readFileSync(distManifest, 'utf-8');
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        parsed.version = pkg.version;
+        writeFileSync(distManifest, `${JSON.stringify(parsed, null, 2)}\n`);
+      } catch {
+        // Ignore if manifest is absent
+      }
     },
   };
 }

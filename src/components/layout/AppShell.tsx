@@ -1,0 +1,216 @@
+import { useMemo } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import {
+  CircleDot,
+  FileEdit,
+  FolderGit2,
+  LogOut,
+  Plus,
+  Settings,
+} from 'lucide-react';
+import { getVersionInfo } from '../../config/version';
+import { useAuth } from '../../context/AuthContext';
+import { useSettings } from '../../context/SettingsContext';
+
+export function AppShell() {
+  const { session, logout } = useAuth();
+  const { settings } = useSettings();
+  const location = useLocation();
+  const versionInfo = getVersionInfo();
+
+  const activeRepo = useMemo(() => {
+    const match = /^\/repos\/([^/]+)\/([^/]+)/.exec(location.pathname);
+    if (match) return `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`;
+    return settings.defaultRepo;
+  }, [location.pathname, settings.defaultRepo]);
+
+  const issuesHref = activeRepo ? `/repos/${activeRepo}/issues` : '/repos';
+  const newIssueHref = activeRepo ? `/repos/${activeRepo}/new` : '/new';
+  const showFab = !location.pathname.endsWith('/new') && location.pathname !== '/settings';
+
+  const navItems = [
+    { to: issuesHref, label: 'Issues', icon: CircleDot, matchPrefix: '/issues' },
+    { to: '/repos', label: 'Repos', icon: FolderGit2, matchPrefix: '/repos' },
+    { to: newIssueHref, label: 'New', icon: Plus, matchPrefix: '/new' },
+    { to: '/drafts', label: 'Drafts', icon: FileEdit, matchPrefix: '/drafts' },
+    { to: '/settings', label: 'Settings', icon: Settings, matchPrefix: '/settings' },
+  ];
+
+  function isNavActive(item: (typeof navItems)[number]): boolean {
+    if (item.label === 'Issues') {
+      return (
+        location.pathname === '/issues' ||
+        (location.pathname.startsWith('/repos/') && location.pathname.includes('/issues'))
+      );
+    }
+    if (item.label === 'Repos') {
+      return location.pathname === '/repos';
+    }
+    if (item.label === 'New') {
+      return location.pathname === '/new' || location.pathname.endsWith('/new');
+    }
+    return location.pathname.startsWith(item.matchPrefix);
+  }
+
+  return (
+    <div className="min-h-dvh flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border-subtle)]">
+            <Link to={issuesHref} className="min-w-0 font-semibold tracking-tight text-base truncate">
+              GitHub Issue Tracker
+            </Link>
+            <span
+              data-testid="sidebar-version"
+              className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]"
+            >
+              v{versionInfo.version}
+            </span>
+          </div>
+
+          <div className="mt-4">
+            <Link
+              to={newIssueHref}
+              className="touch-btn flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-3 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)]"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              New Issue
+            </Link>
+          </div>
+
+          <nav aria-label="Main navigation" className="mt-4 space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = isNavActive(item);
+              return (
+                <NavLink
+                  key={item.label}
+                  to={item.to}
+                  className={`touch-btn flex items-center gap-3 rounded-xl px-3 text-sm font-medium ${
+                    active
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="border-t border-[var(--border-subtle)] p-4 space-y-3">
+          {session && (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {session.user.avatar_url ? (
+                  <img
+                    src={session.user.avatar_url}
+                    alt=""
+                    className="h-8 w-8 shrink-0 rounded-full border border-[var(--border-subtle)]"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-xs font-semibold">
+                    {session.user.login.slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium">{session.user.login}</div>
+                  <div className="truncate text-xs text-[var(--text-muted)]">
+                    {session.persistence === 'persistent' ? 'Remembered' : 'Session only'}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => logout()}
+                aria-label="Sign out"
+                title="Sign out"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--danger)]"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+          <div className="text-xs text-[var(--text-muted)]">
+            Version {versionInfo.version} ({versionInfo.commit})
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile Top Bar */}
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 lg:hidden">
+          <Link
+            to="/repos"
+            className="touch-btn flex min-w-0 items-center gap-2 rounded-lg px-2 hover:bg-[var(--bg-subtle)]"
+          >
+            <FolderGit2 className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+            <span className="truncate text-sm font-semibold">
+              {activeRepo || 'Select repository'}
+            </span>
+          </Link>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span
+              data-testid="mobile-version"
+              className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]"
+            >
+              v{versionInfo.version}
+            </span>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-4 pb-24 sm:px-6 lg:py-6 lg:pb-8">
+          <Outlet />
+        </main>
+
+        {/* Subtle desktop footer */}
+        <footer className="hidden lg:block border-t border-[var(--border-subtle)] px-6 py-3 text-xs text-[var(--text-muted)]">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+            <span>GitHub Issue Tracker — GitHub is the source of truth</span>
+            <span data-testid="app-version">v{versionInfo.version}</span>
+          </div>
+        </footer>
+      </div>
+
+      {/* Mobile Floating Quick-Capture Button */}
+      {showFab && (
+        <Link
+          to={newIssueHref}
+          aria-label="Create new issue"
+          data-testid="mobile-fab-new-issue"
+          className="fixed bottom-20 right-4 z-30 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--accent-primary)] text-[var(--accent-contrast)] shadow-lg hover:bg-[var(--accent-primary-hover)] lg:hidden"
+        >
+          <Plus className="h-6 w-6" aria-hidden="true" />
+        </Link>
+      )}
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 left-0 right-0 z-20 grid grid-cols-5 border-t border-[var(--border-default)] bg-[var(--bg-surface)] lg:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = isNavActive(item);
+          return (
+            <NavLink
+              key={item.label}
+              to={item.to}
+              className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[0.6875rem] font-medium ${
+                active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="max-w-full truncate">{item.label}</span>
+            </NavLink>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

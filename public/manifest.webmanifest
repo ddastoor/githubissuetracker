@@ -1,0 +1,53 @@
+{
+  "name": "GitHub Issue Tracker",
+  "short_name": "GH Issues",
+  "description": "Fast, mobile-friendly personal GitHub Issues tracker across your repositories.",
+  "version": "0.1.0",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New Issue",
+      "short_name": "New Issue",
+      "description": "Quickly capture a new GitHub Issue",
+      "url": "./#/new",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Drafts",
+      "short_name": "Drafts",
+      "description": "Open saved local issue drafts",
+      "url": "./#/drafts",
+      "icons": [
+        {
+          "src": "./icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ]
+}
