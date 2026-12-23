@@ -3,6 +3,8 @@ import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GitHubProvider } from './context/GitHubContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { IssueDetailPage } from './pages/IssueDetailPage';
+import { IssuesPage } from './pages/IssuesPage';
 import { LoginPage } from './pages/LoginPage';
 import { ReposPage } from './pages/ReposPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -45,33 +47,9 @@ function AuthenticatedRoutes() {
       <Route element={<AppShell />}>
         <Route path="/" element={<DefaultLandingRedirect />} />
         <Route path="/repos" element={<ReposPage />} />
-        <Route
-          path="/issues"
-          element={
-            <WorkspacePlaceholderPage
-              title="Issues"
-              description="Browse, filter, and search GitHub Issues."
-            />
-          }
-        />
-        <Route
-          path="/repos/:owner/:repo/issues"
-          element={
-            <WorkspacePlaceholderPage
-              title="Repository Issues"
-              description="Browse, filter, and search issues in this repository."
-            />
-          }
-        />
-        <Route
-          path="/repos/:owner/:repo/issues/:number"
-          element={
-            <WorkspacePlaceholderPage
-              title="Issue Details"
-              description="Inspect and manage an individual GitHub Issue."
-            />
-          }
-        />
+        <Route path="/issues" element={<IssuesPage />} />
+        <Route path="/repos/:owner/:repo/issues" element={<IssuesPage />} />
+        <Route path="/repos/:owner/:repo/issues/:number" element={<IssueDetailPage />} />
         <Route
           path="/new"
           element={

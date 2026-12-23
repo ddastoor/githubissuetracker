@@ -1,0 +1,73 @@
+import type { GitHubComment, GitHubRepoPermissions } from '../api/types';
+
+/**
+ * Parses "#42" or "42" for instant direct issue number lookup.
+ */
+export function parseIssueNumberQuery(query: string): number | null {
+  const trimmed = query.trim();
+  const match = /^#?(\d+)$/.exec(trimmed);
+  if (!match) return null;
+  const num = Number(match[1]);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+/**
+ * Calculates WCAG contrast text color (#0f172a vs #ffffff) for a 6-digit GitHub label hex.
+ */
+export function getLabelTextColor(hexColor: string): '#0f172a' | '#ffffff' {
+  const cleaned = hexColor.replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return '#0f172a';
+  const r = parseInt(cleaned.slice(0, 2), 16) / 255;
+  const g = parseInt(cleaned.slice(2, 4), 16) / 255;
+  const b = parseInt(cleaned.slice(4, 6), 16) / 255;
+
+  const toLinear = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return luminance > 0.36 ? '#0f172a' : '#ffffff';
+}
+
+export function normalizeHexColor(hexColor: string): string {
+  const cleaned = hexColor.replace(/^#/, '');
+  return /^[0-9a-fA-F]{6}$/.test(cleaned) ? `#${cleaned}` : '#e2e8f0';
+}
+
+export function buildIssueListCacheKey(params: {
+  owner: string;
+  repo: string;
+  state: 'open' | 'closed' | 'all';
+  sort: 'created' | 'updated';
+  direction: 'asc' | 'desc';
+  labels: string[];
+  assignee: string;
+  page: number;
+}): string {
+  const sortedLabels = [...params.labels].sort().join(',');
+  return `issues:${params.owner.toLowerCase()}/${params.repo.toLowerCase()}:${params.state}:${params.sort}:${params.direction}:${sortedLabels}:${params.assignee}:${params.page}`;
+}
+
+export function buildRepoMetaCacheKey(owner: string, repo: string): string {
+  return `repo-meta:${owner.toLowerCase()}/${repo.toLowerCase()}`;
+}
+
+export function canEditComment(
+  comment: GitHubComment,
+  currentUserLogin: string | undefined,
+  repoPermissions?: GitHubRepoPermissions,
+): boolean {
+  if (!currentUserLogin) return false;
+  if (comment.user?.login?.toLowerCase() === currentUserLogin.toLowerCase()) return true;
+  return Boolean(repoPermissions?.admin || repoPermissions?.maintain || repoPermissions?.push);
+}
+
+export function formatFullDateTime(isoDate: string | null | undefined): string {
+  if (!isoDate) return 'Unknown date';
+  const ts = Date.parse(isoDate);
+  if (!Number.isFinite(ts)) return 'Unknown date';
+  return new Date(ts).toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}

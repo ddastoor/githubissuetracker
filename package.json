@@ -1,6 +1,6 @@
 {
   "name": "githubissuetracker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Lightweight, mobile-first personal GitHub Issues tracker SPA hosted on GitHub Pages.",
   "private": true,
   "type": "module",

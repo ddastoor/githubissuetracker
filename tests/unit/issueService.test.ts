@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import type { GitHubComment } from '../../src/api/types';
+import {
+  buildIssueListCacheKey,
+  canEditComment,
+  formatFullDateTime,
+  getLabelTextColor,
+  normalizeHexColor,
+  parseIssueNumberQuery,
+} from '../../src/services/issueService';
+
+describe('issueService', () => {
+  it('parses direct issue numbers with or without # prefix', () => {
+    expect(parseIssueNumberQuery('#42')).toBe(42);
+    expect(parseIssueNumberQuery(' 108 ')).toBe(108);
+    expect(parseIssueNumberQuery('#0')).toBeNull();
+    expect(parseIssueNumberQuery('bug #42')).toBeNull();
+    expect(parseIssueNumberQuery('')).toBeNull();
+  });
+
+  it('selects WCAG-contrasting text colors for light and dark label hex values', () => {
+    expect(getLabelTextColor('ffffff')).toBe('#0f172a');
+    expect(getLabelTextColor('fef2c0')).toBe('#0f172a');
+    expect(getLabelTextColor('0e8a16')).toBe('#ffffff');
+    expect(getLabelTextColor('b60205')).toBe('#ffffff');
+    expect(getLabelTextColor('invalid')).toBe('#0f172a');
+    expect(normalizeHexColor('b60205')).toBe('#b60205');
+    expect(normalizeHexColor('nope')).toBe('#e2e8f0');
+  });
+
+  it('builds deterministic cache keys regardless of label order', () => {
+    const k1 = buildIssueListCacheKey({
+      owner: 'Dev',
+      repo: 'App',
+      state: 'open',
+      sort: 'updated',
+      direction: 'desc',
+      labels: ['ui', 'bug'],
+      assignee: 'dev',
+      page: 1,
+    });
+    const k2 = buildIssueListCacheKey({
+      owner: 'dev',
+      repo: 'app',
+      state: 'open',
+      sort: 'updated',
+      direction: 'desc',
+      labels: ['bug', 'ui'],
+      assignee: 'dev',
+      page: 1,
+    });
+    expect(k1).toBe(k2);
+  });
+
+  it('checks comment edit permission accurately', () => {
+    const comment: GitHubComment = {
+      id: 1,
+      body: 'Hi',
+      html_url: '',
+      user: { id: 1, login: 'alice', avatar_url: '', html_url: '' },
+      created_at: '2026-12-22T00:00:00Z',
+      updated_at: '2026-12-22T00:00:00Z',
+    };
+    expect(canEditComment(comment, 'alice')).toBe(true);
+    expect(canEditComment(comment, 'bob')).toBe(false);
+    expect(canEditComment(comment, 'bob', { push: true })).toBe(true);
+    expect(canEditComment(comment, undefined, { admin: true })).toBe(false);
+  });
+
+  it('formats dates gracefully', () => {
+    expect(formatFullDateTime(null)).toBe('Unknown date');
+    expect(formatFullDateTime('2026-12-22T18:30:00Z')).not.toBe('Unknown date');
+  });
+});

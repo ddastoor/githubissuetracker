@@ -75,6 +75,10 @@ test.describe('Repository selector and pagination', () => {
       ]);
     });
 
+    await page.route('https://api.github.com/repos/acme-corp/org-backend/*', async (route) => {
+      await fulfillGitHubJson(route, []);
+    });
+
     await signInWithMockToken(page, 'github_pat_repo_e2e_token');
 
     await expect(page.getByTestId('repo-card-ddastoor/githubissuetracker')).toBeVisible();
