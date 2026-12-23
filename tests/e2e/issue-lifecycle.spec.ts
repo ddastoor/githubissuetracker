@@ -251,13 +251,16 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     await page.getByTestId('composer-assignee-ddastoor').click();
     await page.getByTestId('composer-milestone-select').selectOption('1');
 
+    // Rich Text WYSIWYG mode renders formatted template headings directly by default
+    await expect(page.getByTestId('composer-body-editor')).toContainText('Acceptance Criteria');
     mkdirSync(screenshotDir, { recursive: true });
     await page.screenshot({ path: resolve(screenshotDir, 'issue-create.png'), fullPage: true });
 
-    // Switch to Markdown Preview and screenshot
-    await page.getByTestId('composer-body-preview-tab').click();
-    await expect(page.getByTestId('composer-body-preview')).toContainText('Acceptance Criteria');
+    // Optional Markdown source tab shows clean underlying GFM
+    await page.getByTestId('composer-body-markdown-tab').click();
+    await expect(page.getByTestId('composer-body-textarea')).toHaveValue(/## Acceptance Criteria/);
     await page.screenshot({ path: resolve(screenshotDir, 'markdown-preview.png'), fullPage: true });
+    await page.getByTestId('composer-body-rich-tab').click();
 
     // Submit issue -> verify GitHub Issue Type "Bug" badge on detail page & live PATCH update to "Feature"
     await page.getByTestId('composer-submit-button').click();
@@ -295,12 +298,14 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     await page.getByTestId('detail-label-toggle-enhancement').click();
     await expect(page.getByTestId('detail-label-toggle-enhancement')).toHaveAttribute('aria-pressed', 'true');
 
-    // Add comment and then edit it
-    await page.getByTestId('new-comment-textarea').fill('Initial comment from mobile.');
+    // Add comment in Rich Text WYSIWYG mode and then edit it
+    await page.getByTestId('new-comment-editor').click();
+    await page.getByTestId('new-comment-editor').fill('Initial comment from mobile.');
     await page.getByTestId('post-comment-button').click();
     await expect(page.getByTestId('comment-701')).toContainText('Initial comment from mobile.');
 
     await page.getByTestId('edit-comment-701').click();
+    await page.getByTestId('edit-comment-701-markdown-tab').click();
     await page.getByTestId('edit-comment-701-textarea').fill('Updated comment with **Markdown**.');
     await page.getByTestId('save-comment-701').click();
     await expect(page.getByTestId('comment-701')).toContainText('Updated comment with Markdown.');

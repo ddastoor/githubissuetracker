@@ -11,12 +11,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ATTACHMENT_LIMITS } from '../../config/constants';
-import {
-  AttachmentValidationError,
-  computeSha256Hex,
-  formatBytes,
-  prepareAttachmentFile,
-} from '../../services/imageOptimizer';
+import { processAttachmentFiles } from '../../services/attachmentProcessor';
+import { formatBytes } from '../../services/imageOptimizer';
 import type { DraftAttachmentRecord } from '../../services/storage/draftService';
 
 const ACCEPT_ATTR = ATTACHMENT_LIMITS.ALLOWED_EXTENSIONS.join(',') + ',image/*';
@@ -24,6 +20,7 @@ const ACCEPT_ATTR = ATTACHMENT_LIMITS.ALLOWED_EXTENSIONS.join(',') + ',image/*';
 export function AttachmentPicker({
   attachments,
   onChange,
+  onRemoveItem,
   compressImages,
   onToggleCompress,
   disabled = false,
@@ -33,6 +30,7 @@ export function AttachmentPicker({
 }: {
   attachments: DraftAttachmentRecord[];
   onChange: (next: DraftAttachmentRecord[]) => void;
+  onRemoveItem?: (id: string) => void;
   compressImages: boolean;
   onToggleCompress?: (next: boolean) => void;
   disabled?: boolean;
@@ -69,51 +67,18 @@ export function AttachmentPicker({
     setPickerNotice(null);
     setProcessing(true);
 
-    const existingHashes = new Set(attachments.map((a) => a.sha256));
-    const added: DraftAttachmentRecord[] = [];
-    const errors: string[] = [];
-    let skippedDupes = 0;
+    const result = await processAttachmentFiles(Array.from(fileList), attachments, {
+      compressImages,
+    });
 
-    for (const file of Array.from(fileList)) {
-      try {
-        const prepared = await prepareAttachmentFile(file, { compressImages });
-        const sha256 = await computeSha256Hex(prepared.blob);
-
-        if (existingHashes.has(sha256)) {
-          skippedDupes += 1;
-          continue;
-        }
-        existingHashes.add(sha256);
-
-        added.push({
-          id: `${sha256.slice(0, 12)}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          name: prepared.name,
-          mimeType: prepared.mimeType,
-          size: prepared.finalSize,
-          originalSize: prepared.originalSize,
-          wasCompressed: prepared.wasCompressed,
-          isImage: prepared.isImage,
-          sha256,
-          blob: prepared.blob,
-          status: 'pending',
-        });
-      } catch (err) {
-        if (err instanceof AttachmentValidationError) {
-          errors.push(err.message);
-        } else {
-          errors.push(`Could not process "${file.name}".`);
-        }
-      }
+    if (result.added.length > 0) {
+      onChange([...attachments, ...result.added]);
     }
 
-    if (added.length > 0) {
-      onChange([...attachments, ...added]);
-    }
-
-    const notices: string[] = [...errors];
-    if (skippedDupes > 0) {
+    const notices: string[] = [...result.errors];
+    if (result.duplicateCount > 0) {
       notices.push(
-        `Skipped ${skippedDupes} duplicate file${skippedDupes === 1 ? '' : 's'} already attached.`,
+        `Skipped ${result.duplicateCount} duplicate file${result.duplicateCount === 1 ? '' : 's'} already attached.`,
       );
     }
     if (notices.length > 0) {
@@ -129,7 +94,11 @@ export function AttachmentPicker({
   }
 
   function removeItem(id: string) {
-    onChange(attachments.filter((item) => item.id !== id));
+    if (onRemoveItem) {
+      onRemoveItem(id);
+    } else {
+      onChange(attachments.filter((item) => item.id !== id));
+    }
   }
 
   return (
@@ -198,7 +167,9 @@ export function AttachmentPicker({
       {targetSummary && (
         <p className="flex items-center gap-1 text-[0.72rem] text-[var(--text-muted)]">
           <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">{targetSummary}</span>
+          <span className="truncate">
+            Paste screenshots directly in the editor or attach files · {targetSummary}
+          </span>
         </p>
       )}
 

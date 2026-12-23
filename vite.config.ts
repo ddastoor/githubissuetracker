@@ -90,6 +90,9 @@ export default defineConfig({
           if (id.includes('node_modules/marked') || id.includes('node_modules/dompurify') || id.includes('node_modules/js-yaml')) {
             return 'markdown';
           }
+          if (id.includes('node_modules/@tiptap') || id.includes('node_modules/prosemirror')) {
+            return 'editor';
+          }
         },
       },
     },

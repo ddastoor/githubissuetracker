@@ -37,6 +37,11 @@ import { LabelPill } from '../components/issues/LabelPill';
 import { useAuth } from '../context/AuthContext';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
+import {
+  processAttachmentFiles,
+  removeAttachmentReferenceFromMarkdown,
+  resolveInlineAttachmentsInMarkdown,
+} from '../services/attachmentProcessor';
 import { uploadAttachmentToGitHub } from '../services/attachmentUploader';
 import {
   buildRepoMetaCacheKey,
@@ -79,10 +84,11 @@ export function IssueDetailPage() {
   const [availableMilestones, setAvailableMilestones] = useState<GitHubMilestone[]>([]);
   const [availableTypes, setAvailableTypes] = useState<GitHubIssueType[]>([]);
 
-  // Issue editing state + conflict detection
+  // Issue editing state + conflict detection + pasted/attached images
   const [editingIssue, setEditingIssue] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
+  const [editAttachments, setEditAttachments] = useState<DraftAttachmentRecord[]>([]);
   const [editOpenedUpdatedAt, setEditOpenedUpdatedAt] = useState<string | null>(null);
   const [conflictIssue, setConflictIssue] = useState<GitHubIssue | null>(null);
   const [savingIssue, setSavingIssue] = useState(false);
@@ -205,8 +211,49 @@ export function IssueDetailPage() {
     setConflictIssue(null);
     setEditTitle(issue.title);
     setEditBody(issue.body ?? '');
+    setEditAttachments([]);
     setEditOpenedUpdatedAt(issue.updated_at);
     setEditingIssue(true);
+  }
+
+  async function handlePasteEditFiles(files: File[]): Promise<DraftAttachmentRecord[]> {
+    setActionError(null);
+    const result = await processAttachmentFiles(files, editAttachments, {
+      compressImages: settings.attachmentConfig.compressImages,
+      fromClipboard: true,
+    });
+    if (result.errors.length > 0) {
+      setActionError(result.errors.join(' '));
+    }
+    if (result.added.length > 0) {
+      setEditAttachments((prev) => [...prev, ...result.added]);
+    }
+    return [...result.added, ...result.duplicates];
+  }
+
+  function handleRemoveEditAttachment(id: string) {
+    setEditAttachments((prev) => prev.filter((item) => item.id !== id));
+    setEditBody((prev) => removeAttachmentReferenceFromMarkdown(prev, id));
+  }
+
+  async function handlePasteCommentFiles(files: File[]): Promise<DraftAttachmentRecord[]> {
+    setActionError(null);
+    const result = await processAttachmentFiles(files, commentAttachments, {
+      compressImages: settings.attachmentConfig.compressImages,
+      fromClipboard: true,
+    });
+    if (result.errors.length > 0) {
+      setActionError(result.errors.join(' '));
+    }
+    if (result.added.length > 0) {
+      setCommentAttachments((prev) => [...prev, ...result.added]);
+    }
+    return [...result.added, ...result.duplicates];
+  }
+
+  function handleRemoveCommentAttachment(id: string) {
+    setCommentAttachments((prev) => prev.filter((item) => item.id !== id));
+    setNewCommentBody((prev) => removeAttachmentReferenceFromMarkdown(prev, id));
   }
 
   async function saveIssueEdit(forceOverwrite = false) {
@@ -231,11 +278,69 @@ export function IssueDetailPage() {
         }
       }
 
+      // Upload any pasted or attached images before updating issue body
+      let processedEditAttachments = [...editAttachments];
+      if (processedEditAttachments.length > 0) {
+        const uploadedList: DraftAttachmentRecord[] = [];
+        for (const item of processedEditAttachments) {
+          if (item.status === 'uploaded' && item.uploadedMarkdown) {
+            uploadedList.push(item);
+            continue;
+          }
+          setEditAttachments((prev) =>
+            prev.map((a) => (a.id === item.id ? { ...a, status: 'uploading', error: undefined } : a)),
+          );
+          try {
+            const uploaded = await uploadAttachmentToGitHub(client, {
+              issueRepoFullName: fullName,
+              config: settings.attachmentConfig,
+              blob: item.blob,
+              name: item.name,
+              sha256: item.sha256,
+              isImage: item.isImage,
+            });
+            const okItem: DraftAttachmentRecord = {
+              ...item,
+              status: 'uploaded',
+              uploadedUrl: uploaded.url,
+              uploadedMarkdown: uploaded.markdown,
+              error: undefined,
+            };
+            uploadedList.push(okItem);
+            setEditAttachments((prev) => prev.map((a) => (a.id === item.id ? okItem : a)));
+          } catch (err) {
+            const failedItem: DraftAttachmentRecord = {
+              ...item,
+              status: 'error',
+              error: err instanceof Error ? err.message : 'Upload failed.',
+            };
+            uploadedList.push(failedItem);
+            setEditAttachments((prev) => prev.map((a) => (a.id === item.id ? failedItem : a)));
+          }
+        }
+        processedEditAttachments = uploadedList;
+        const failed = processedEditAttachments.filter((a) => a.status !== 'uploaded');
+        if (failed.length > 0) {
+          setActionError(
+            `Attachment upload failed: ${failed[0].error || 'Check permissions and try again.'}`,
+          );
+          setSavingIssue(false);
+          return;
+        }
+      }
+
+      const { markdown: finalEditBody } = resolveInlineAttachmentsInMarkdown(
+        editBody,
+        processedEditAttachments,
+        { appendHeading: true },
+      );
+
       const updated = await client.updateIssue(owner, repo, issue.number, {
         title: cleanTitle,
-        body: editBody,
+        body: finalEditBody,
       });
       setIssue(updated.data);
+      setEditAttachments([]);
       setEditingIssue(false);
       setConflictIssue(null);
       await clearAllCache();
@@ -438,15 +543,11 @@ export function IssueDetailPage() {
         return;
       }
 
-      const snippets = processed
-        .map((a) => a.uploadedMarkdown)
-        .filter((md): md is string => Boolean(md));
-      const finalCommentBody =
-        snippets.length > 0
-          ? trimmed
-            ? `${trimmed}\n\n${snippets.join('\n\n')}`
-            : snippets.join('\n\n')
-          : trimmed;
+      const { markdown: finalCommentBody } = resolveInlineAttachmentsInMarkdown(
+        trimmed,
+        processed,
+        { appendHeading: false },
+      );
 
       const created = await client.createComment(owner, repo, issue.number, finalCommentBody);
       setComments((prev) => [...prev, created.data]);
@@ -719,6 +820,19 @@ export function IssueDetailPage() {
                     onChange={setEditBody}
                     disabled={savingIssue}
                     testIdPrefix="edit-issue-body"
+                    attachments={editAttachments}
+                    onPasteFiles={handlePasteEditFiles}
+                    onRemoveAttachment={handleRemoveEditAttachment}
+                    footerActions={
+                      <AttachmentPicker
+                        attachments={editAttachments}
+                        onChange={setEditAttachments}
+                        onRemoveItem={handleRemoveEditAttachment}
+                        compressImages={settings.attachmentConfig.compressImages}
+                        disabled={savingIssue}
+                        testIdPrefix="edit-issue-attachments"
+                      />
+                    }
                   />
 
                   <div className="flex flex-wrap justify-end gap-2">
@@ -875,14 +989,18 @@ export function IssueDetailPage() {
                     label="Add a comment"
                     value={newCommentBody}
                     onChange={setNewCommentBody}
-                    placeholder="Leave a comment in Markdown…"
+                    placeholder="Write a comment or paste a screenshot…"
                     rows={4}
                     disabled={submittingComment}
                     testIdPrefix="new-comment"
+                    attachments={commentAttachments}
+                    onPasteFiles={handlePasteCommentFiles}
+                    onRemoveAttachment={handleRemoveCommentAttachment}
                     footerActions={
                       <AttachmentPicker
                         attachments={commentAttachments}
                         onChange={setCommentAttachments}
+                        onRemoveItem={handleRemoveCommentAttachment}
                         compressImages={settings.attachmentConfig.compressImages}
                         disabled={submittingComment}
                         testIdPrefix="comment-attachments"

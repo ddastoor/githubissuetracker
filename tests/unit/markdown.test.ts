@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { parseGitHubRepoAssetUrl, renderSafeMarkdown } from '../../src/utils/markdown';
 
 describe('markdown sanitization and URL parsing', () => {
-  it('renders GFM markdown safely and sets safe link attributes', () => {
+  it('renders GFM markdown safely including underline tags and sets safe link attributes', () => {
     const html = renderSafeMarkdown(
-      '## Bug Summary\n\nCheck [GitHub](https://github.com) and `code`.\n\n- [x] Done\n- [ ] Todo',
+      '## Bug Summary\n\nCheck [GitHub](https://github.com), <u>underlined</u>, <ins>inserted</ins>, and `code`.\n\n- [x] Done\n- [ ] Todo',
     );
     expect(html).toContain('<h2>Bug Summary</h2>');
+    expect(html).toContain('<u>underlined</u>');
+    expect(html).toContain('<ins>inserted</ins>');
     expect(html).toContain('<code>code</code>');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');

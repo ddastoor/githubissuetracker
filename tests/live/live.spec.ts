@@ -41,8 +41,9 @@ test.describe('Live GitHub integration suite (dedicated sandbox repo, opt-in)', 
 
       const issueTitle = `[Live E2E] Verification issue ${runTag}`;
       await page.getByTestId('composer-title-input').fill(issueTitle);
+      await page.getByTestId('composer-body-editor').click();
       await page
-        .getByTestId('composer-body-textarea')
+        .getByTestId('composer-body-editor')
         .fill('Automated live verification issue with real GitHub Contents API screenshot upload.');
 
       await page.getByTestId('composer-attachments-file-input').setInputFiles({
@@ -94,7 +95,8 @@ test.describe('Live GitHub integration suite (dedicated sandbox repo, opt-in)', 
       });
 
       // 6. Post a comment live and edit it
-      await page.getByTestId('new-comment-textarea').fill(`Live E2E comment ${runTag}`);
+      await page.getByTestId('new-comment-editor').click();
+      await page.getByTestId('new-comment-editor').fill(`Live E2E comment ${runTag}`);
       await page.getByTestId('post-comment-button').click();
       await expect(page.getByTestId('comment-list')).toContainText(`Live E2E comment ${runTag}`, {
         timeout: 15_000,

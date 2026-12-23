@@ -41,6 +41,7 @@ const ALLOWED_TAGS = [
   'hr',
   'img',
   'input',
+  'ins',
   'li',
   'ol',
   'p',
@@ -56,6 +57,7 @@ const ALLOWED_TAGS = [
   'th',
   'thead',
   'tr',
+  'u',
   'ul',
 ];
 

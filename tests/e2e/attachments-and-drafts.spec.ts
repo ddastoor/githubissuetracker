@@ -164,7 +164,8 @@ test.describe('Attachments upload, failure retry, and IndexedDB local drafts', (
     await page.getByRole('link', { name: /new issue in ddastoor\/githubissuetracker/i }).click();
 
     await page.getByTestId('composer-title-input').fill('Screenshot alignment bug on Pixel');
-    await page.getByTestId('composer-body-textarea').fill('See attached screenshot from Android Chrome.');
+    await page.getByTestId('composer-body-editor').click();
+    await page.getByTestId('composer-body-editor').fill('See attached screenshot from Android Chrome.');
 
     // Attach valid PNG + invalid .exe (should warn cleanly and keep valid PNG)
     await page.getByTestId('composer-attachments-file-input').setInputFiles([

@@ -22,6 +22,11 @@ import { MarkdownEditor } from '../components/common/MarkdownEditor';
 import { IssueTypePill } from '../components/issues/IssueTypePill';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
+import {
+  processAttachmentFiles,
+  removeAttachmentReferenceFromMarkdown,
+  resolveInlineAttachmentsInMarkdown,
+} from '../services/attachmentProcessor';
 import { uploadAttachmentToGitHub } from '../services/attachmentUploader';
 import { buildRepoMetaCacheKey } from '../services/issueService';
 import { clearAllCache, getCached, setCached } from '../services/storage/cacheService';
@@ -389,6 +394,26 @@ export function IssueComposerPage() {
     [client, settings.attachmentConfig],
   );
 
+  async function handlePasteFiles(files: File[]): Promise<DraftAttachmentRecord[]> {
+    setError(null);
+    const result = await processAttachmentFiles(files, attachments, {
+      compressImages,
+      fromClipboard: true,
+    });
+    if (result.errors.length > 0) {
+      setError(result.errors.join(' '));
+    }
+    if (result.added.length > 0) {
+      setAttachments((prev) => [...prev, ...result.added]);
+    }
+    return [...result.added, ...result.duplicates];
+  }
+
+  function handleRemoveAttachment(id: string) {
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
+    setBody((prev) => removeAttachmentReferenceFromMarkdown(prev, id));
+  }
+
   async function handleRetrySingleAttachment(id: string) {
     const target = attachments.find((a) => a.id === id);
     if (!target || !selectedRepo) return;
@@ -446,18 +471,13 @@ export function IssueComposerPage() {
         }
       }
 
-      // Step 2: Assemble body with verified uploaded attachment Markdown links
-      const attachmentSnippets = currentAttachments
-        .map((a) => a.uploadedMarkdown)
-        .filter((md): md is string => Boolean(md))
-        .filter((md) => !body.includes(md));
-
-      let finalBody = body.trim();
-      if (attachmentSnippets.length > 0) {
-        finalBody = finalBody
-          ? `${finalBody}\n\n### Attachments\n\n${attachmentSnippets.join('\n\n')}`
-          : attachmentSnippets.join('\n\n');
-      }
+      // Step 2: Assemble body replacing inline attachment:<id> references at exact positions
+      // and appending any remaining picker/camera attachments under ### Attachments
+      const { markdown: finalBody } = resolveInlineAttachmentsInMarkdown(
+        body,
+        currentAttachments,
+        { appendHeading: true },
+      );
 
       // Step 3: Create issue on GitHub
       setSubmitStatus('Creating issue on GitHub…');
@@ -619,7 +639,7 @@ export function IssueComposerPage() {
             </div>
           )}
 
-          {/* Markdown Editor with Attachment Tray */}
+          {/* WYSIWYG Rich Text Editor with Clipboard Image Paste & Attachment Tray */}
           <MarkdownEditor
             id="composer-body"
             label="Description"
@@ -628,10 +648,14 @@ export function IssueComposerPage() {
             rows={10}
             disabled={submitting}
             testIdPrefix="composer-body"
+            attachments={attachments}
+            onPasteFiles={handlePasteFiles}
+            onRemoveAttachment={handleRemoveAttachment}
             footerActions={
               <AttachmentPicker
                 attachments={attachments}
                 onChange={setAttachments}
+                onRemoveItem={handleRemoveAttachment}
                 compressImages={compressImages}
                 onToggleCompress={setCompressImages}
                 disabled={submitting}

@@ -1,6 +1,6 @@
 {
   "name": "githubissuetracker",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Lightweight, mobile-first personal GitHub Issues tracker SPA hosted on GitHub Pages.",
   "private": true,
   "type": "module",
@@ -21,6 +21,11 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/markdown": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
     "dompurify": "^3.2.4",
     "js-yaml": "^4.1.0",
     "lucide-react": "^0.487.0",
