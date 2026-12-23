@@ -52,6 +52,29 @@ test.describe('WCAG 2.1 AA accessibility checks with axe-core (§20.4)', () => {
           },
         ]);
       }
+      if (url.pathname === '/issues') {
+        return fulfillGitHubJson(route, [
+          {
+            id: 1,
+            number: 5,
+            title: 'Accessible cross-repo closed issue',
+            body: '## Details\nBody text.',
+            state: 'closed',
+            state_reason: 'completed',
+            html_url: 'https://github.com/ddastoor/githubissuetracker/issues/5',
+            user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
+            labels: [{ id: 1, name: 'bug', color: 'b60205', description: 'Bug' }],
+            type: { id: 302, name: 'Bug', color: 'red', description: 'An unexpected problem or behavior' },
+            assignees: [],
+            milestone: null,
+            comments: 0,
+            created_at: '2026-12-22T00:00:00Z',
+            updated_at: '2026-12-23T00:00:00Z',
+            closed_at: '2026-12-23T01:00:00Z',
+            repository: { id: 101, name: 'githubissuetracker', full_name: 'ddastoor/githubissuetracker' },
+          },
+        ]);
+      }
       if (url.pathname === '/repos/ddastoor/githubissuetracker/issue-types') {
         return fulfillGitHubJson(route, [
           { id: 301, name: 'Task', description: 'A specific piece of work', color: 'yellow', is_enabled: true },
@@ -123,7 +146,12 @@ test.describe('WCAG 2.1 AA accessibility checks with axe-core (§20.4)', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    // 4. Issue List
+    // 4a. All Issues (Cross-Repo)
+    await page.goto('./#/issues');
+    await expect(page.getByTestId('all-issues-heading')).toBeVisible();
+    await expectNoSeriousA11yViolations(page, 'All Issues (Light)');
+
+    // 4b. Single-Repo Issue List
     await page.goto('./#/repos/ddastoor/githubissuetracker/issues');
     await expect(page.getByTestId('issue-row-5')).toBeVisible();
     await expectNoSeriousA11yViolations(page, 'Issues List (Light)');

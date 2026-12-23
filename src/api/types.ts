@@ -76,6 +76,15 @@ export interface GitHubIssue {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  repository_url?: string;
+  repository?: {
+    id: number;
+    name: string;
+    full_name: string;
+    private?: boolean;
+    html_url?: string;
+    owner?: { login: string };
+  };
   pull_request?: {
     url?: string;
     html_url?: string;
@@ -129,6 +138,20 @@ export interface SyncStatus {
   state: SyncState;
   lastSyncedAt: number | null;
   error: string | null;
+}
+
+export type UserIssuesFilter = 'all' | 'created' | 'assigned' | 'mentioned';
+
+export interface ListUserIssuesParams {
+  filter?: UserIssuesFilter;
+  state?: 'open' | 'closed' | 'all';
+  labels?: string[];
+  sort?: 'created' | 'updated' | 'comments';
+  direction?: 'asc' | 'desc';
+  page?: number;
+  perPage?: number;
+  etag?: string;
+  signal?: AbortSignal;
 }
 
 export interface ListIssuesParams {

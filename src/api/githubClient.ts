@@ -10,9 +10,11 @@ import type {
   GitHubRepository,
   GitHubUser,
   ListIssuesParams,
+  ListUserIssuesParams,
   PaginationInfo,
   RateLimitInfo,
   UpdateIssuePayload,
+  UserIssuesFilter,
 } from './types';
 
 export type GitHubErrorCode =
@@ -390,6 +392,95 @@ export class GitHubClient {
     );
   }
 
+  async listUserIssues(
+    params: ListUserIssuesParams = {},
+  ): Promise<GitHubResponse<GitHubIssue[]>> {
+    const page = params.page ?? 1;
+    const perPage = params.perPage ?? 30;
+    const query = new URLSearchParams({
+      filter: params.filter ?? 'all',
+      state: params.state ?? 'open',
+      sort: params.sort ?? 'updated',
+      direction: params.direction ?? 'desc',
+      per_page: String(perPage),
+      page: String(page),
+    });
+    if (params.labels && params.labels.length > 0) {
+      query.set('labels', params.labels.join(','));
+    }
+
+    const res = await this.request<GitHubIssue[]>(`/issues?${query.toString()}`, {
+      etag: params.etag,
+      signal: params.signal,
+      page,
+      perPage,
+    });
+
+    if (res.notModified) return res;
+
+    return {
+      ...res,
+      data: res.data.filter((item) => !item.pull_request),
+    };
+  }
+
+  async searchUserIssues(params: {
+    query?: string;
+    filter?: UserIssuesFilter;
+    state?: 'open' | 'closed' | 'all';
+    labels?: string[];
+    sort?: 'created' | 'updated';
+    direction?: 'asc' | 'desc';
+    page?: number;
+    perPage?: number;
+    signal?: AbortSignal;
+  }): Promise<GitHubResponse<{ items: GitHubIssue[]; totalCount: number }>> {
+    const page = params.page ?? 1;
+    const perPage = params.perPage ?? 30;
+    const qualifiers = ['is:issue'];
+
+    const scope = params.filter ?? 'all';
+    if (scope === 'created') qualifiers.push('author:@me');
+    else if (scope === 'assigned') qualifiers.push('assignee:@me');
+    else if (scope === 'mentioned') qualifiers.push('mentions:@me');
+    else qualifiers.push('involves:@me');
+
+    if (params.state && params.state !== 'all') {
+      qualifiers.push(`is:${params.state}`);
+    }
+    if (params.labels) {
+      for (const label of params.labels) {
+        const escaped = label.includes(' ') ? `"${label.replace(/"/g, '')}"` : label;
+        qualifiers.push(`label:${escaped}`);
+      }
+    }
+    const cleanQuery = (params.query ?? '').trim();
+    if (cleanQuery) {
+      qualifiers.push(cleanQuery);
+    }
+
+    const searchParams = new URLSearchParams({
+      q: qualifiers.join(' '),
+      sort: params.sort ?? 'updated',
+      order: params.direction ?? 'desc',
+      per_page: String(perPage),
+      page: String(page),
+    });
+
+    const res = await this.request<{ total_count: number; items: GitHubIssue[] }>(
+      `/search/issues?${searchParams.toString()}`,
+      { signal: params.signal, page, perPage },
+    );
+
+    return {
+      ...res,
+      data: {
+        totalCount: res.data.total_count,
+        items: res.data.items.filter((item) => !item.pull_request),
+      },
+    };
+  }
+
   async listIssues(
     owner: string,
     repo: string,
@@ -586,6 +677,34 @@ export class GitHubClient {
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/labels?per_page=100`,
       { signal },
     );
+  }
+
+  async ensureLabelExists(
+    owner: string,
+    repo: string,
+    label: { name: string; color: string; description?: string },
+    signal?: AbortSignal,
+  ): Promise<void> {
+    try {
+      await this.request<GitHubLabel>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/labels`,
+        {
+          method: 'POST',
+          body: {
+            name: label.name,
+            color: label.color.replace(/^#/, ''),
+            description: label.description,
+          },
+          signal,
+        },
+      );
+    } catch (err) {
+      // 422 "already_exists" means the label is already present — treat as idempotent success
+      if (err instanceof GitHubApiError && err.status === 422) {
+        return;
+      }
+      throw err;
+    }
   }
 
   async listAssignees(

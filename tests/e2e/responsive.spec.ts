@@ -47,6 +47,28 @@ async function setupResponsiveMocks(page: Page) {
         },
       ]);
     }
+    if (url.pathname === '/issues') {
+      return fulfillGitHubJson(route, [
+        {
+          id: 10,
+          number: 7,
+          title: 'Verify mobile viewport wrapping with long technical issue title and labels',
+          body: 'Responsive test',
+          state: 'closed',
+          state_reason: 'completed',
+          html_url: 'https://github.com/ddastoor/githubissuetracker/issues/7',
+          user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
+          labels: [{ id: 1, name: 'bug', color: 'd73a4a', description: null }],
+          assignees: [],
+          milestone: null,
+          comments: 1,
+          created_at: '2026-12-22T12:00:00Z',
+          updated_at: '2026-12-23T04:00:00Z',
+          closed_at: '2026-12-23T04:00:00Z',
+          repository: { id: 101, name: 'githubissuetracker', full_name: 'ddastoor/githubissuetracker' },
+        },
+      ]);
+    }
     if (url.pathname === '/repos/ddastoor/githubissuetracker/issues') {
       return fulfillGitHubJson(route, [
         {
@@ -149,7 +171,12 @@ test.describe('Responsive viewport matrix (§19.2)', () => {
         expect(navBox!.height).toBeGreaterThanOrEqual(52);
       }
 
-      // Issues list
+      // All Issues (cross-repo)
+      await page.goto('./#/issues');
+      await expect(page.getByTestId('all-issues-heading')).toBeVisible();
+      await assertNoHorizontalOverflow(page, `${vp.name}:all-issues`);
+
+      // Issues list (single repo)
       await page.goto('./#/repos/ddastoor/githubissuetracker/issues');
       await expect(page.getByTestId('issue-row-7')).toBeVisible();
       await assertNoHorizontalOverflow(page, `${vp.name}:issues`);

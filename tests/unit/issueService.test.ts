@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { GitHubComment } from '../../src/api/types';
 import {
   buildIssueListCacheKey,
+  buildUserIssuesCacheKey,
   canEditComment,
+  extractIssueRepoFullName,
   formatFullDateTime,
   getIssueTypeDotClass,
   getLabelTextColor,
+  hasInProgressLabel,
   normalizeHexColor,
   parseIssueNumberQuery,
 } from '../../src/services/issueService';
@@ -106,5 +109,46 @@ describe('issueService', () => {
     });
     expect(withType).not.toBe(withoutType);
     expect(withType).toContain(':type=bug:');
+  });
+
+  it('extracts repo full name, detects in progress label, and builds user issues cache keys', () => {
+    expect(
+      extractIssueRepoFullName({
+        repository: { id: 1, name: 'app', full_name: 'dev/app' },
+      }),
+    ).toBe('dev/app');
+    expect(
+      extractIssueRepoFullName({
+        repository_url: 'https://api.github.com/repos/acme/platform',
+      }),
+    ).toBe('acme/platform');
+    expect(
+      extractIssueRepoFullName({
+        html_url: 'https://github.com/octo/repo/issues/42',
+      }),
+    ).toBe('octo/repo');
+    expect(extractIssueRepoFullName({ html_url: '' })).toBeNull();
+
+    expect(
+      hasInProgressLabel({
+        labels: [{ id: 1, name: 'In Progress', color: 'fbca04', description: null }],
+      }),
+    ).toBe(true);
+    expect(
+      hasInProgressLabel({
+        labels: [{ id: 1, name: 'bug', color: 'd73a4a', description: null }],
+      }),
+    ).toBe(false);
+
+    expect(
+      buildUserIssuesCacheKey({
+        filter: 'all',
+        state: 'closed',
+        inProgressOnly: false,
+        sort: 'updated',
+        direction: 'desc',
+        page: 1,
+      }),
+    ).toBe('user-issues:all:closed:any:updated:desc:1');
   });
 });

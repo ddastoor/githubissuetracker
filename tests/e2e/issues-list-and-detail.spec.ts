@@ -138,6 +138,50 @@ test.describe('Issue listing, filtering, search, pagination, and sanitized detai
       if (url.pathname === '/repos/ddastoor/githubissuetracker/milestones') {
         return fulfillGitHubJson(route, []);
       }
+      if (url.pathname === '/issues') {
+        const state = url.searchParams.get('state') || 'open';
+        const labelsParam = (url.searchParams.get('labels') || '').toLowerCase();
+        const crossRepoAll = [
+          {
+            ...MOCK_ISSUES_PAGE_1[0],
+            labels: [
+              ...MOCK_ISSUES_PAGE_1[0].labels,
+              { id: 9, name: 'in progress', color: 'fbca04', description: 'Actively being worked on' },
+            ],
+            repository: { id: 101, name: 'githubissuetracker', full_name: 'ddastoor/githubissuetracker' },
+          },
+          {
+            ...MOCK_CLOSED_ISSUES[0],
+            repository: { id: 101, name: 'githubissuetracker', full_name: 'ddastoor/githubissuetracker' },
+          },
+          {
+            id: 1005,
+            number: 8,
+            title: 'Won’t fix legacy experiment',
+            body: 'Closed as not planned.',
+            state: 'closed',
+            state_reason: 'not_planned',
+            html_url: 'https://github.com/ddastoor/other-app/issues/8',
+            user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
+            labels: [],
+            assignees: [],
+            milestone: null,
+            comments: 0,
+            created_at: '2026-12-10T10:00:00Z',
+            updated_at: '2026-12-12T10:00:00Z',
+            closed_at: '2026-12-12T10:00:00Z',
+            repository: { id: 202, name: 'other-app', full_name: 'ddastoor/other-app' },
+          },
+        ];
+        const filtered = crossRepoAll.filter((item) => {
+          if (state !== 'all' && item.state !== state) return false;
+          if (labelsParam && !item.labels.some((l) => l.name.toLowerCase() === labelsParam)) {
+            return false;
+          }
+          return true;
+        });
+        return fulfillGitHubJson(route, filtered);
+      }
       if (url.pathname === '/repos/ddastoor/githubissuetracker/issues') {
         const state = url.searchParams.get('state') || 'open';
         const pageNum = url.searchParams.get('page') || '1';
@@ -177,6 +221,31 @@ test.describe('Issue listing, filtering, search, pagination, and sanitized detai
     });
 
     await signInWithMockToken(page);
+
+    // Clicking "Issues" in the sidebar from /repos opens the cross-repo All Issues view (/issues), NOT /repos (Issue #2)
+    await page.getByRole('navigation', { name: /main navigation/i }).getByRole('link', { name: 'Issues' }).click();
+    await expect(page).toHaveURL(/#\/issues$/);
+    await expect(page.getByTestId('all-issues-heading')).toBeVisible();
+    await expect(page.getByTestId('all-issue-row-ddastoor/githubissuetracker#42')).toBeVisible();
+
+    // Switch to In Progress tab -> shows active work labeled "in progress"
+    await page.getByTestId('issue-state-in_progress').click();
+    await expect(page.getByTestId('all-issue-row-ddastoor/githubissuetracker#42')).toBeVisible();
+
+    // Switch to Closed tab -> shows all closed issues across repos with Completed & Not planned badges
+    await page.getByTestId('issue-state-closed').click();
+    await expect(page.getByTestId('all-issue-row-ddastoor/githubissuetracker#12-closed-reason')).toHaveText('Completed');
+    await expect(page.getByTestId('all-issue-row-ddastoor/other-app#8-closed-reason')).toHaveText('Not planned');
+    mkdirSync(screenshotDir, { recursive: true });
+    await page.screenshot({ path: resolve(screenshotDir, 'all-issues-closed.png'), fullPage: true });
+
+    // Switch to All tab -> shows both open & closed issues together
+    await page.getByTestId('issue-state-all').click();
+    await expect(page.getByTestId('all-issue-row-ddastoor/githubissuetracker#42')).toBeVisible();
+    await expect(page.getByTestId('all-issue-row-ddastoor/githubissuetracker#12')).toBeVisible();
+
+    // Go back to Repos and open single-repository Issues view
+    await page.getByRole('navigation', { name: /main navigation/i }).getByRole('link', { name: 'Repos' }).click();
     await page.getByRole('button', { name: 'ddastoor/githubissuetracker', exact: true }).click();
 
     // Open issues list loaded & PR #43 excluded

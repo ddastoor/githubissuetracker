@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   CircleDot,
+  Clock,
   Edit3,
   ExternalLink,
   MessageSquare,
@@ -41,6 +42,9 @@ import {
   buildRepoMetaCacheKey,
   canEditComment,
   formatFullDateTime,
+  hasInProgressLabel,
+  IN_PROGRESS_LABEL_NAME,
+  IN_PROGRESS_LABEL_SPEC,
 } from '../services/issueService';
 import { formatRelativeDate } from '../services/repoService';
 import { clearAllCache, getCached, setCached } from '../services/storage/cacheService';
@@ -248,10 +252,17 @@ export function IssueDetailPage() {
     setMutatingState(true);
     try {
       const nextState = issue.state === 'open' ? 'closed' : 'open';
+      const cleanedLabels =
+        nextState === 'closed' && hasInProgressLabel(issue)
+          ? issue.labels
+              .map((l) => l.name)
+              .filter((name) => name.toLowerCase() !== IN_PROGRESS_LABEL_NAME)
+          : undefined;
       const updated = await client.updateIssue(owner, repo, issue.number, {
         state: nextState,
         state_reason:
           stateReason ?? (nextState === 'closed' ? 'completed' : 'reopened'),
+        ...(cleanedLabels !== undefined ? { labels: cleanedLabels } : {}),
       });
       setIssue(updated.data);
       await clearAllCache();
@@ -259,6 +270,38 @@ export function IssueDetailPage() {
       setActionError(err instanceof Error ? err.message : 'Unable to update issue status.');
     } finally {
       setMutatingState(false);
+    }
+  }
+
+  async function handleToggleInProgress() {
+    if (!client || !issue) return;
+    setActionError(null);
+    setMutatingMeta(true);
+    try {
+      const currentlyInProgress = hasInProgressLabel(issue);
+      const currentLabels = issue.labels.map((l) => l.name);
+      let nextLabels: string[];
+      if (currentlyInProgress) {
+        nextLabels = currentLabels.filter((name) => name.toLowerCase() !== IN_PROGRESS_LABEL_NAME);
+      } else {
+        if (!availableLabels.some((l) => l.name.toLowerCase() === IN_PROGRESS_LABEL_NAME)) {
+          try {
+            await client.ensureLabelExists(owner, repo, IN_PROGRESS_LABEL_SPEC);
+          } catch {
+            // Non-fatal: GitHub PATCH /issues also auto-creates labels if token allows it
+          }
+        }
+        nextLabels = [...currentLabels, IN_PROGRESS_LABEL_NAME];
+      }
+      const updated = await client.updateIssue(owner, repo, issue.number, { labels: nextLabels });
+      setIssue(updated.data);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Unable to update In Progress status.',
+      );
+    } finally {
+      setMutatingMeta(false);
     }
   }
 
@@ -497,7 +540,7 @@ export function IssueDetailPage() {
                   </span>
                 </h1>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex max-w-full flex-wrap items-center gap-2">
                 {!editingIssue && (
                   <button
                     type="button"
@@ -507,6 +550,23 @@ export function IssueDetailPage() {
                   >
                     <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Edit</span>
+                  </button>
+                )}
+
+                {issue.state === 'open' && (
+                  <button
+                    type="button"
+                    disabled={mutatingMeta}
+                    data-testid="toggle-in-progress-button"
+                    onClick={() => void handleToggleInProgress()}
+                    className={`touch-btn inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium disabled:opacity-60 ${
+                      hasInProgressLabel(issue)
+                        ? 'border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)] hover:opacity-90'
+                        : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]'
+                    }`}
+                  >
+                    <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{hasInProgressLabel(issue) ? 'In Progress' : 'Mark In Progress'}</span>
                   </button>
                 )}
 

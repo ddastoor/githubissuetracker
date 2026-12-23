@@ -291,4 +291,99 @@ describe('GitHubClient requests and error handling', () => {
     await expect(client.getRepository('dev', 'conflict')).rejects.toMatchObject({ code: 'conflict', status: 409 });
     await expect(client.getRepository('dev', 'forbidden')).rejects.toMatchObject({ code: 'forbidden', status: 403 });
   });
+
+  it('lists and searches cross-repository user issues (open/closed/in-progress) and ensures labels idempotently', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url.includes('/issues?') && !url.includes('/repos/') && !url.includes('/search/')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              {
+                id: 501,
+                number: 1,
+                title: 'Closed cross-repo issue',
+                state: 'closed',
+                state_reason: 'completed',
+                labels: [],
+                assignees: [],
+                repository: { id: 1, name: 'app', full_name: 'dev/app' },
+              },
+              {
+                id: 502,
+                number: 2,
+                title: 'PR to skip',
+                state: 'closed',
+                labels: [],
+                assignees: [],
+                pull_request: { url: 'https://api.github.com/pr/2' },
+              },
+            ]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.includes('/search/issues?')) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              total_count: 1,
+              items: [
+                {
+                  id: 503,
+                  number: 7,
+                  title: 'Matching cross-repo search',
+                  state: 'open',
+                  labels: [{ id: 9, name: 'in progress', color: 'fbca04', description: null }],
+                  assignees: [],
+                  repository_url: 'https://api.github.com/repos/dev/other',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        );
+      }
+      if (url.includes('/repos/dev/existing/labels') && method === 'POST') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ message: 'Validation Failed' }), { status: 422 }),
+        );
+      }
+      if (url.includes('/repos/dev/fresh/labels') && method === 'POST') {
+        return Promise.resolve(
+          new Response(JSON.stringify({ id: 9, name: 'in progress', color: 'fbca04' }), {
+            status: 201,
+          }),
+        );
+      }
+      return Promise.resolve(new Response('', { status: 404 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = new GitHubClient({ token: 'github_pat_unit_test' });
+    const closedRes = await client.listUserIssues({ filter: 'all', state: 'closed' });
+    expect(closedRes.data).toHaveLength(1);
+    expect(closedRes.data[0].title).toBe('Closed cross-repo issue');
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/issues?filter=all&state=closed');
+
+    const searchRes = await client.searchUserIssues({
+      query: 'search',
+      filter: 'created',
+      state: 'open',
+      labels: ['in progress'],
+    });
+    expect(searchRes.data.items).toHaveLength(1);
+    expect(new URL(String(fetchMock.mock.calls[1][0])).searchParams.get('q')).toContain(
+      'author:@me is:open label:"in progress" search',
+    );
+
+    await expect(
+      client.ensureLabelExists('dev', 'fresh', { name: 'in progress', color: '#fbca04' }),
+    ).resolves.toBeUndefined();
+    // 422 already_exists succeeds idempotently
+    await expect(
+      client.ensureLabelExists('dev', 'existing', { name: 'in progress', color: '#fbca04' }),
+    ).resolves.toBeUndefined();
+  });
 });

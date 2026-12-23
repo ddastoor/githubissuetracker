@@ -70,6 +70,19 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
           },
         ]);
       }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/labels' && method === 'POST') {
+        const body = req.postDataJSON() as { name: string; color: string; description?: string };
+        const created = {
+          id: 99,
+          name: body.name,
+          color: body.color,
+          description: body.description ?? null,
+        };
+        if (!repoLabels.some((l) => l.name.toLowerCase() === body.name.toLowerCase())) {
+          repoLabels.push({ ...created, description: created.description ?? '' });
+        }
+        return fulfillGitHubJson(route, created, { status: 201 });
+      }
       if (url.pathname === '/repos/ddastoor/githubissuetracker/labels') {
         return fulfillGitHubJson(route, repoLabels);
       }
@@ -266,11 +279,16 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     await page.getByTestId('conflict-overwrite-button').click();
     await expect(page.getByTestId('issue-detail-title')).toContainText('Fix offline retry indicator cleanly');
 
+    // Mark issue as In Progress -> adds "in progress" label; closing issue automatically clears it!
+    await page.getByTestId('toggle-in-progress-button').click();
+    await expect(page.getByTestId('toggle-in-progress-button')).toContainText('In Progress');
+
     // Close and reopen issue
     await page.getByTestId('toggle-issue-state-button').click();
     await expect(page.getByTestId('issue-status-badge')).toContainText(/closed/i);
     await page.getByTestId('toggle-issue-state-button').click();
     await expect(page.getByTestId('issue-status-badge')).toContainText(/open/i);
+    await expect(page.getByTestId('toggle-in-progress-button')).toContainText('Mark In Progress');
 
     // Manage label inline
     await page.getByTestId('manage-labels-toggle').click();

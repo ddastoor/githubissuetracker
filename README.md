@@ -56,4 +56,5 @@ npm run dev
 - [Headless Ubuntu Testing Setup](docs/headless-testing.md)
 - [GitHub Pages Deployment](docs/deployment.md)
 - [Release & Version Synchronization Process](docs/release-process.md)
+- [GitHub Issue Workflow (`open` → `in progress` → `completed`)](docs/issue-workflow.md)
 - [Known Limitations & Trade-Offs](docs/limitations.md)

@@ -1,4 +1,43 @@
-import type { GitHubComment, GitHubRepoPermissions } from '../api/types';
+import type { GitHubComment, GitHubIssue, GitHubRepoPermissions, UserIssuesFilter } from '../api/types';
+
+export const IN_PROGRESS_LABEL_NAME = 'in progress';
+export const IN_PROGRESS_LABEL_SPEC = {
+  name: IN_PROGRESS_LABEL_NAME,
+  color: 'fbca04',
+  description: 'Actively being worked on',
+} as const;
+
+export function hasInProgressLabel(issue: Pick<GitHubIssue, 'labels'>): boolean {
+  return issue.labels.some((l) => l.name.toLowerCase() === IN_PROGRESS_LABEL_NAME);
+}
+
+export function extractIssueRepoFullName(
+  issue: Partial<Pick<GitHubIssue, 'repository' | 'repository_url' | 'html_url'>>,
+): string | null {
+  if (issue.repository?.full_name) {
+    return issue.repository.full_name;
+  }
+  if (issue.repository_url) {
+    const match = /\/repos\/([^/]+\/[^/]+?)(?:\/|$)/.exec(issue.repository_url);
+    if (match) return match[1];
+  }
+  if (issue.html_url) {
+    const match = /github\.com\/([^/]+\/[^/]+)\/issues\/\d+/.exec(issue.html_url);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+export function buildUserIssuesCacheKey(params: {
+  filter: UserIssuesFilter;
+  state: 'open' | 'closed' | 'all';
+  inProgressOnly: boolean;
+  sort: 'created' | 'updated';
+  direction: 'asc' | 'desc';
+  page: number;
+}): string {
+  return `user-issues:${params.filter}:${params.state}:${params.inProgressOnly ? 'ip' : 'any'}:${params.sort}:${params.direction}:${params.page}`;
+}
 
 /**
  * Parses "#42" or "42" for instant direct issue number lookup.

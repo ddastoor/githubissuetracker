@@ -45,7 +45,7 @@ export function AppShell() {
     return settings.defaultRepo;
   }, [location.pathname, settings.defaultRepo]);
 
-  const issuesHref = activeRepo ? `/repos/${activeRepo}/issues` : '/repos';
+  const issuesHref = '/issues';
   const newIssueHref = activeRepo ? `/repos/${activeRepo}/new` : '/new';
   const showFab = !location.pathname.endsWith('/new') && location.pathname !== '/settings';
 
