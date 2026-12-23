@@ -25,6 +25,11 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     const repoMilestones = [
       { id: 10, number: 1, title: 'Sprint 1', description: null, state: 'open', open_issues: 1, closed_issues: 0, due_on: null, html_url: '' },
     ];
+    const repoIssueTypes = [
+      { id: 301, name: 'Task', description: 'A specific piece of work', color: 'yellow', is_enabled: true },
+      { id: 302, name: 'Bug', description: 'An unexpected problem or behavior', color: 'red', is_enabled: true },
+      { id: 303, name: 'Feature', description: 'A request, idea, or new functionality', color: 'blue', is_enabled: true },
+    ];
 
     let storedIssue: Record<string, unknown> | null = null;
     let simulateRemoteConflictOnce = false;
@@ -76,6 +81,9 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
       if (url.pathname === '/repos/ddastoor/githubissuetracker/milestones') {
         return fulfillGitHubJson(route, repoMilestones);
       }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issue-types') {
+        return fulfillGitHubJson(route, repoIssueTypes);
+      }
       if (url.pathname === '/repos/ddastoor/githubissuetracker/contents/.github/ISSUE_TEMPLATE') {
         return fulfillGitHubJson(route, [
           { name: 'agent-task.yml', path: '.github/ISSUE_TEMPLATE/agent-task.yml', type: 'file', sha: 'abc', size: 120 },
@@ -92,6 +100,18 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
           content: toBase64(yml),
         });
       }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issues' && method === 'GET') {
+        const typeParam = url.searchParams.get('type');
+        const list = storedIssue ? [storedIssue] : [];
+        const filtered = typeParam
+          ? list.filter(
+              (item) =>
+                ((item.type as { name?: string } | null)?.name || '').toLowerCase() ===
+                typeParam.toLowerCase(),
+            )
+          : list;
+        return fulfillGitHubJson(route, filtered);
+      }
       if (url.pathname === '/repos/ddastoor/githubissuetracker/issues' && method === 'POST') {
         const payload = req.postDataJSON() as {
           title: string;
@@ -99,6 +119,7 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
           labels?: string[];
           assignees?: string[];
           milestone?: number;
+          type?: string;
         };
         storedIssue = {
           id: 9001,
@@ -112,6 +133,7 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
           labels: repoLabels.filter((l) => (payload.labels ?? []).includes(l.name)),
           assignees: (payload.assignees ?? []).map((login) => ({ id: 1, login, avatar_url: '', html_url: '' })),
           milestone: repoMilestones.find((m) => m.number === payload.milestone) ?? null,
+          type: repoIssueTypes.find((t) => t.name === payload.type) ?? null,
           comments: 0,
           created_at: '2026-12-23T05:00:00Z',
           updated_at: '2026-12-23T05:00:00Z',
@@ -139,11 +161,16 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
             'milestone' in patch
               ? repoMilestones.find((m) => m.number === patch.milestone) ?? null
               : storedIssue.milestone;
+          const nextType =
+            'type' in patch
+              ? repoIssueTypes.find((t) => t.name === patch.type) ?? null
+              : storedIssue.type;
           storedIssue = {
             ...storedIssue,
             ...patch,
             labels: nextLabels,
             milestone: nextMilestone,
+            type: nextType,
             updated_at: '2026-12-23T05:10:00Z',
           };
         }
@@ -194,8 +221,16 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     await page.getByTestId('composer-template-select').selectOption('repo-yml-agent-task.yml');
     await expect(page.getByTestId('yaml-form-notice')).toBeVisible();
 
-    // Switch to built-in Bug Report template
+    // Verify prominent Jira-style native GitHub Issue Type dropdown is immediately visible (no Metadata click needed!)
+    await expect(page.getByTestId('composer-issue-type-select')).toBeVisible();
+    await expect(page.getByTestId('composer-issue-type-select')).toContainText('Bug');
+    await expect(page.getByTestId('composer-issue-type-select')).toContainText('Feature');
+    await expect(page.getByTestId('composer-issue-type-select')).toContainText('Task');
+
+    // Switch to built-in Bug Report template -> auto-selects matching GitHub "Bug" Issue Type
     await page.getByTestId('composer-template-select').selectOption('builtin-bug');
+    await expect(page.getByTestId('composer-issue-type-select')).toHaveValue('Bug');
+    await expect(page.getByTestId('composer-issue-type-pill')).toContainText('Bug');
     await page.getByTestId('composer-title-input').fill('Fix offline retry indicator');
 
     // Expand metadata and choose label + assignee + milestone
@@ -211,10 +246,16 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     await expect(page.getByTestId('composer-body-preview')).toContainText('Acceptance Criteria');
     await page.screenshot({ path: resolve(screenshotDir, 'markdown-preview.png'), fullPage: true });
 
-    // Submit issue
+    // Submit issue -> verify GitHub Issue Type "Bug" badge on detail page & live PATCH update to "Feature"
     await page.getByTestId('composer-submit-button').click();
     await expect(page).toHaveURL(/#\/repos\/ddastoor\/githubissuetracker\/issues\/99/);
     await expect(page.getByTestId('issue-detail-title')).toContainText('Fix offline retry indicator');
+    await expect(page.getByTestId('issue-detail-type-pill')).toContainText('Bug');
+    await expect(page.getByTestId('detail-type-select')).toHaveValue('Bug');
+
+    // Change Issue Type on detail page directly (2-way sync with GitHub)
+    await page.getByTestId('detail-type-select').selectOption('Feature');
+    await expect(page.getByTestId('issue-detail-type-pill')).toContainText('Feature');
 
     // Edit issue + test remote edit conflict detection
     await page.getByTestId('edit-issue-button').click();
@@ -245,6 +286,15 @@ test.describe('Full issue lifecycle (create, templates, edit + conflict, close/r
     await page.getByTestId('edit-comment-701-textarea').fill('Updated comment with **Markdown**.');
     await page.getByTestId('save-comment-701').click();
     await expect(page.getByTestId('comment-701')).toContainText('Updated comment with Markdown.');
+
+    // Navigate to Issues list and verify color-coded Feature pill + Issue Type filter dropdown
+    await page.goto('./#/repos/ddastoor/githubissuetracker/issues');
+    await expect(page.getByTestId('issue-row-99-type')).toContainText('Feature');
+    await page.getByTestId('toggle-filters-button').click();
+    await page.getByTestId('type-filter-select').selectOption('Bug');
+    await expect(page.getByTestId('issues-empty')).toBeVisible();
+    await page.getByTestId('type-filter-select').selectOption('Feature');
+    await expect(page.getByTestId('issue-row-99')).toBeVisible();
 
     expect(consoleErrors).toEqual([]);
   });

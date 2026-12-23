@@ -31,6 +31,27 @@ export function normalizeHexColor(hexColor: string): string {
   return /^[0-9a-fA-F]{6}$/.test(cleaned) ? `#${cleaned}` : '#e2e8f0';
 }
 
+export function getIssueTypeDotClass(color?: string | null): string {
+  switch ((color || '').toLowerCase()) {
+    case 'red':
+      return 'bg-red-500';
+    case 'blue':
+      return 'bg-blue-500';
+    case 'yellow':
+      return 'bg-amber-500';
+    case 'green':
+      return 'bg-emerald-500';
+    case 'purple':
+      return 'bg-purple-500';
+    case 'orange':
+      return 'bg-orange-500';
+    case 'pink':
+      return 'bg-pink-500';
+    default:
+      return 'bg-slate-400';
+  }
+}
+
 export function buildIssueListCacheKey(params: {
   owner: string;
   repo: string;
@@ -39,10 +60,12 @@ export function buildIssueListCacheKey(params: {
   direction: 'asc' | 'desc';
   labels: string[];
   assignee: string;
+  type?: string;
   page: number;
 }): string {
   const sortedLabels = [...params.labels].sort().join(',');
-  return `issues:${params.owner.toLowerCase()}/${params.repo.toLowerCase()}:${params.state}:${params.sort}:${params.direction}:${sortedLabels}:${params.assignee}:${params.page}`;
+  const typeSegment = params.type ? `:type=${params.type.toLowerCase()}` : '';
+  return `issues:${params.owner.toLowerCase()}/${params.repo.toLowerCase()}:${params.state}:${params.sort}:${params.direction}:${sortedLabels}:${params.assignee}${typeSegment}:${params.page}`;
 }
 
 export function buildRepoMetaCacheKey(owner: string, repo: string): string {

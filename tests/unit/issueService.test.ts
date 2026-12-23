@@ -4,6 +4,7 @@ import {
   buildIssueListCacheKey,
   canEditComment,
   formatFullDateTime,
+  getIssueTypeDotClass,
   getLabelTextColor,
   normalizeHexColor,
   parseIssueNumberQuery,
@@ -70,5 +71,40 @@ describe('issueService', () => {
   it('formats dates gracefully', () => {
     expect(formatFullDateTime(null)).toBe('Unknown date');
     expect(formatFullDateTime('2026-12-22T18:30:00Z')).not.toBe('Unknown date');
+  });
+
+  it('maps GitHub issue type colors and includes type in cache key when set', () => {
+    expect(getIssueTypeDotClass('red')).toBe('bg-red-500');
+    expect(getIssueTypeDotClass('BLUE')).toBe('bg-blue-500');
+    expect(getIssueTypeDotClass('yellow')).toBe('bg-amber-500');
+    expect(getIssueTypeDotClass('green')).toBe('bg-emerald-500');
+    expect(getIssueTypeDotClass('purple')).toBe('bg-purple-500');
+    expect(getIssueTypeDotClass('orange')).toBe('bg-orange-500');
+    expect(getIssueTypeDotClass('pink')).toBe('bg-pink-500');
+    expect(getIssueTypeDotClass(null)).toBe('bg-slate-400');
+
+    const withType = buildIssueListCacheKey({
+      owner: 'dev',
+      repo: 'app',
+      state: 'open',
+      sort: 'updated',
+      direction: 'desc',
+      labels: [],
+      assignee: '',
+      type: 'Bug',
+      page: 1,
+    });
+    const withoutType = buildIssueListCacheKey({
+      owner: 'dev',
+      repo: 'app',
+      state: 'open',
+      sort: 'updated',
+      direction: 'desc',
+      labels: [],
+      assignee: '',
+      page: 1,
+    });
+    expect(withType).not.toBe(withoutType);
+    expect(withType).toContain(':type=bug:');
   });
 });

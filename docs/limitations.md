@@ -13,8 +13,8 @@ Because GitHub Issue Tracker is intentionally a **100% static Single Page Applic
 3. **GitHub YAML Issue Forms (`.github/ISSUE_TEMPLATE/*.yml`)**:
    - Discovered `.yml`/`.yaml` Issue Forms are parsed into clean, structured Markdown scaffolds with an explicit UI notice.
    - GitHub's native server-side form input widgets and required-field validations are not replicated identically as locked native form fields.
-4. **Organization Issue Types**:
-   - Organization-level GitHub Issue Types (`GET /orgs/{org}/issue-types`) are fetched only for repositories owned by GitHub Organizations and silently omitted when unavailable or unauthorized (`403`/`404`).
+4. **Native GitHub Issue Types**:
+   - Enabled GitHub Issue Types (e.g., `Bug`, `Feature`, `Task`, or custom types defined in your GitHub Account/Organization Settings → Planning → Issue types) are fetched automatically for both personal and organization repositories via `GET /repos/{owner}/{repo}/issue-types`. If a repository has Issue Types disabled or unavailable (`403`/`404`), the Issue Type selector is silently omitted.
 5. **Issues Only (Pull Requests Excluded by Design)**:
    - GitHub's `/issues` endpoint returns both issues and pull requests; this app intentionally filters out pull requests (`!item.pull_request`) to stay focused on personal issue/backlog management.
 6. **GitHub API Rate Limits**:

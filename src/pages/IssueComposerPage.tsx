@@ -19,6 +19,7 @@ import type {
 } from '../api/types';
 import { AttachmentPicker } from '../components/attachments/AttachmentPicker';
 import { MarkdownEditor } from '../components/common/MarkdownEditor';
+import { IssueTypePill } from '../components/issues/IssueTypePill';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
 import { uploadAttachmentToGitHub } from '../services/attachmentUploader';
@@ -157,38 +158,41 @@ export function IssueComposerPage() {
         setLabels(cached.data.labels || []);
         setAssignees(cached.data.assignees || []);
         setMilestones(cached.data.milestones || []);
+        if (cached.data.issueTypes) setIssueTypes(cached.data.issueTypes);
       }
 
       try {
-        const [labelsRes, assigneesRes, milestonesRes, discoveredTemplates] = await Promise.all([
-          client.listLabels(owner, repo, controller.signal),
-          client.listAssignees(owner, repo, controller.signal),
-          client.listMilestones(owner, repo, controller.signal),
-          discoverRepoTemplates(client, owner, repo, controller.signal),
-        ]);
+        const [labelsRes, assigneesRes, milestonesRes, discoveredTemplates, repoIssueTypes] =
+          await Promise.all([
+            client.listLabels(owner, repo, controller.signal),
+            client.listAssignees(owner, repo, controller.signal),
+            client.listMilestones(owner, repo, controller.signal),
+            discoverRepoTemplates(client, owner, repo, controller.signal),
+            client.listRepoIssueTypes(owner, repo, controller.signal),
+          ]);
+        if (controller.signal.aborted) return;
+        let resolvedTypes = repoIssueTypes;
+        if (resolvedTypes.length === 0 && activeRepoObj?.owner.type === 'Organization') {
+          try {
+            resolvedTypes = await client.listOrgIssueTypes(owner, controller.signal);
+          } catch {
+            resolvedTypes = [];
+          }
+        }
         if (controller.signal.aborted) return;
         setLabels(labelsRes.data);
         setAssignees(assigneesRes.data);
         setMilestones(milestonesRes.data);
         setRepoTemplates(discoveredTemplates);
+        setIssueTypes(resolvedTypes);
         await setCached<CachedRepoMetadata>(metaKey, {
           labels: labelsRes.data,
           assignees: assigneesRes.data,
           milestones: milestonesRes.data,
+          issueTypes: resolvedTypes,
         });
       } catch {
         // Non-fatal
-      }
-
-      if (activeRepoObj?.owner.type === 'Organization') {
-        try {
-          const types = await client.listOrgIssueTypes(owner, controller.signal);
-          if (!controller.signal.aborted) setIssueTypes(types);
-        } catch {
-          if (!controller.signal.aborted) setIssueTypes([]);
-        }
-      } else {
-        setIssueTypes([]);
       }
     })();
 
@@ -201,7 +205,8 @@ export function IssueComposerPage() {
     attachments.length > 0 ||
     selectedLabels.length > 0 ||
     selectedAssignees.length > 0 ||
-    selectedMilestone !== null;
+    selectedMilestone !== null ||
+    selectedIssueType.length > 0;
 
   const buildCurrentDraft = useCallback(
     (overrideAttachments?: DraftAttachmentRecord[]): IssueDraft => ({
@@ -307,6 +312,21 @@ export function IssueComposerPage() {
       );
       if (matching.length > 0) {
         setSelectedLabels((prev) => Array.from(new Set([...prev, ...matching])));
+      }
+    }
+    if (!selectedIssueType && issueTypes.length > 0) {
+      const preferredByTemplate: Record<string, string[]> = {
+        'builtin-bug': ['bug'],
+        'builtin-feature': ['feature'],
+        'builtin-improvement': ['feature', 'enhancement'],
+        'builtin-task': ['task'],
+      };
+      const candidates = preferredByTemplate[templateId] ?? [];
+      const matchedType = issueTypes.find((t) =>
+        candidates.includes(t.name.toLowerCase()),
+      );
+      if (matchedType) {
+        setSelectedIssueType(matchedType.name);
       }
     }
   }
@@ -470,10 +490,12 @@ export function IssueComposerPage() {
   }
 
   const metadataBadgeCount =
-    selectedLabels.length +
-    selectedAssignees.length +
-    (selectedMilestone ? 1 : 0) +
-    (selectedIssueType ? 1 : 0);
+    selectedLabels.length + selectedAssignees.length + (selectedMilestone ? 1 : 0);
+
+  const selectedIssueTypeObj = useMemo(
+    () => issueTypes.find((t) => t.name === selectedIssueType) ?? null,
+    [issueTypes, selectedIssueType],
+  );
 
   const attachmentTargetSummary =
     settings.attachmentConfig.mode === 'central-repo'
@@ -720,6 +742,45 @@ export function IssueComposerPage() {
             </select>
           </div>
 
+          {/* Native GitHub Issue Type Dropdown (Jira-style, synced directly with GitHub Issues) */}
+          {issueTypes.length > 0 && (
+            <div>
+              <label htmlFor="composer-issue-type" className="block text-sm font-medium">
+                Issue type
+              </label>
+              <select
+                id="composer-issue-type"
+                value={selectedIssueType}
+                onChange={(e) => setSelectedIssueType(e.target.value)}
+                disabled={submitting}
+                data-testid="composer-issue-type-select"
+                className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--text-primary)]"
+              >
+                <option value="">No issue type</option>
+                {selectedIssueType &&
+                  !issueTypes.some((t) => t.name === selectedIssueType) && (
+                    <option value={selectedIssueType}>{selectedIssueType}</option>
+                  )}
+                {issueTypes.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              {selectedIssueTypeObj && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <IssueTypePill
+                    type={selectedIssueTypeObj}
+                    testId="composer-issue-type-pill"
+                  />
+                  {selectedIssueTypeObj.description && (
+                    <span>{selectedIssueTypeObj.description}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="composer-template"
@@ -778,31 +839,6 @@ export function IssueComposerPage() {
 
             {showMetadata && (
               <div className="border-t border-[var(--border-subtle)] p-3 space-y-4">
-                {issueTypes.length > 0 && (
-                  <div>
-                    <label
-                      htmlFor="composer-issue-type"
-                      className="block text-xs font-medium text-[var(--text-secondary)]"
-                    >
-                      Issue type
-                    </label>
-                    <select
-                      id="composer-issue-type"
-                      value={selectedIssueType}
-                      onChange={(e) => setSelectedIssueType(e.target.value)}
-                      data-testid="composer-issue-type-select"
-                      className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm"
-                    >
-                      <option value="">No issue type</option>
-                      {issueTypes.map((t) => (
-                        <option key={t.id} value={t.name}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
                 <div>
                   <span className="block text-xs font-medium text-[var(--text-secondary)]">
                     Labels

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type {
   GitHubIssue,
+  GitHubIssueType,
   GitHubLabel,
   GitHubMilestone,
   GitHubUser,
@@ -23,6 +24,7 @@ import type {
 } from '../api/types';
 import { GitHubApiError } from '../api/githubClient';
 import { SyncStatusBadge } from '../components/common/SyncStatusBadge';
+import { IssueTypePill } from '../components/issues/IssueTypePill';
 import { LabelPill } from '../components/issues/LabelPill';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
@@ -38,6 +40,7 @@ export interface CachedRepoMetadata {
   labels: GitHubLabel[];
   assignees: GitHubUser[];
   milestones: GitHubMilestone[];
+  issueTypes?: GitHubIssueType[];
 }
 
 const FOREGROUND_STALE_MS = 45_000;
@@ -82,6 +85,7 @@ function RepoIssuesView({
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [selectedAssignee, setSelectedAssignee] = useState('');
+  const [selectedIssueType, setSelectedIssueType] = useState('');
   const [sortBy, setSortBy] = useState<'updated' | 'created'>('updated');
   const [direction, setDirection] = useState<'desc' | 'asc'>('desc');
   const [page, setPage] = useState(1);
@@ -97,6 +101,7 @@ function RepoIssuesView({
 
   const [labels, setLabels] = useState<GitHubLabel[]>([]);
   const [assignees, setAssignees] = useState<GitHubUser[]>([]);
+  const [issueTypes, setIssueTypes] = useState<GitHubIssueType[]>([]);
 
   const abortRef = useRef<AbortController | null>(null);
   const lastSyncRef = useRef<number | null>(null);
@@ -125,21 +130,34 @@ function RepoIssuesView({
       if (!controller.signal.aborted && cached?.data) {
         setLabels(cached.data.labels || []);
         setAssignees(cached.data.assignees || []);
+        if (cached.data.issueTypes) setIssueTypes(cached.data.issueTypes);
       }
 
       try {
-        const [labelsRes, assigneesRes, milestonesRes] = await Promise.all([
+        const [labelsRes, assigneesRes, milestonesRes, repoIssueTypes] = await Promise.all([
           client.listLabels(owner, repo, controller.signal),
           client.listAssignees(owner, repo, controller.signal),
           client.listMilestones(owner, repo, controller.signal),
+          client.listRepoIssueTypes(owner, repo, controller.signal),
         ]);
+        if (controller.signal.aborted) return;
+        let resolvedTypes = repoIssueTypes;
+        if (resolvedTypes.length === 0 && repoObj?.owner.type === 'Organization') {
+          try {
+            resolvedTypes = await client.listOrgIssueTypes(owner, controller.signal);
+          } catch {
+            resolvedTypes = [];
+          }
+        }
         if (controller.signal.aborted) return;
         setLabels(labelsRes.data);
         setAssignees(assigneesRes.data);
+        setIssueTypes(resolvedTypes);
         await setCached<CachedRepoMetadata>(metaKey, {
           labels: labelsRes.data,
           assignees: assigneesRes.data,
           milestones: milestonesRes.data,
+          issueTypes: resolvedTypes,
         });
       } catch {
         // Non-fatal: filter options remain empty or cached
@@ -147,7 +165,7 @@ function RepoIssuesView({
     })();
 
     return () => controller.abort();
-  }, [client, owner, repo]);
+  }, [client, owner, repo, repoObj?.owner.type]);
 
   const loadIssues = useCallback(
     async (opts: { hydrateCache?: boolean } = {}) => {
@@ -165,6 +183,7 @@ function RepoIssuesView({
         direction,
         labels: selectedLabels,
         assignee: selectedAssignee,
+        type: selectedIssueType || undefined,
         page,
       });
 
@@ -221,6 +240,7 @@ function RepoIssuesView({
             state: issueState,
             labels: selectedLabels,
             assignee: selectedAssignee || undefined,
+            type: selectedIssueType || undefined,
             sort: sortBy,
             direction,
             page,
@@ -240,6 +260,7 @@ function RepoIssuesView({
           state: issueState,
           labels: selectedLabels,
           assignee: selectedAssignee || undefined,
+          type: selectedIssueType || undefined,
           sort: sortBy,
           direction,
           page,
@@ -269,7 +290,7 @@ function RepoIssuesView({
         }));
       }
     },
-    [client, owner, repo, issueState, debouncedQuery, selectedLabels, selectedAssignee, sortBy, direction, page],
+    [client, owner, repo, issueState, debouncedQuery, selectedLabels, selectedAssignee, selectedIssueType, sortBy, direction, page],
   );
 
   useEffect(() => {
@@ -302,12 +323,14 @@ function RepoIssuesView({
     setDebouncedQuery('');
     setSelectedLabels([]);
     setSelectedAssignee('');
+    setSelectedIssueType('');
     setSortBy('updated');
     setDirection('desc');
     setPage(1);
   }
 
-  const activeFilterCount = selectedLabels.length + (selectedAssignee ? 1 : 0);
+  const activeFilterCount =
+    selectedLabels.length + (selectedAssignee ? 1 : 0) + (selectedIssueType ? 1 : 0);
 
   return (
     <div className="space-y-4">
@@ -438,7 +461,39 @@ function RepoIssuesView({
         {/* Collapsible Filters & Sort */}
         {showFilters && (
           <div className="border-t border-[var(--border-subtle)] pt-3 space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div
+              className={`grid grid-cols-1 gap-3 ${
+                issueTypes.length > 0 ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+              }`}
+            >
+              {issueTypes.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="issue-type-filter"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Issue type
+                  </label>
+                  <select
+                    id="issue-type-filter"
+                    value={selectedIssueType}
+                    onChange={(e) => {
+                      setSelectedIssueType(e.target.value);
+                      setPage(1);
+                    }}
+                    data-testid="type-filter-select"
+                    className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="">Any type</option>
+                    {issueTypes.map((t) => (
+                      <option key={t.id} value={t.name}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label htmlFor="issue-assignee-filter" className="block text-xs font-medium text-[var(--text-secondary)]">
                   Assignee
@@ -631,9 +686,10 @@ function RepoIssuesView({
                       #{issue.number}
                     </span>
                     {issue.type?.name && (
-                      <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[0.7rem] font-medium text-[var(--text-secondary)]">
-                        {issue.type.name}
-                      </span>
+                      <IssueTypePill
+                        type={issue.type}
+                        testId={`issue-row-${issue.number}-type`}
+                      />
                     )}
                   </div>
 

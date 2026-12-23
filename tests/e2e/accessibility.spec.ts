@@ -52,6 +52,13 @@ test.describe('WCAG 2.1 AA accessibility checks with axe-core (§20.4)', () => {
           },
         ]);
       }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issue-types') {
+        return fulfillGitHubJson(route, [
+          { id: 301, name: 'Task', description: 'A specific piece of work', color: 'yellow', is_enabled: true },
+          { id: 302, name: 'Bug', description: 'An unexpected problem or behavior', color: 'red', is_enabled: true },
+          { id: 303, name: 'Feature', description: 'A request, idea, or new functionality', color: 'blue', is_enabled: true },
+        ]);
+      }
       if (url.pathname === '/repos/ddastoor/githubissuetracker/issues') {
         return fulfillGitHubJson(route, [
           {
@@ -63,6 +70,7 @@ test.describe('WCAG 2.1 AA accessibility checks with axe-core (§20.4)', () => {
             html_url: 'https://github.com/ddastoor/githubissuetracker/issues/5',
             user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
             labels: [{ id: 1, name: 'bug', color: 'b60205', description: 'Bug' }],
+            type: { id: 302, name: 'Bug', color: 'red', description: 'An unexpected problem or behavior' },
             assignees: [],
             milestone: null,
             comments: 0,
@@ -82,6 +90,7 @@ test.describe('WCAG 2.1 AA accessibility checks with axe-core (§20.4)', () => {
           html_url: 'https://github.com/ddastoor/githubissuetracker/issues/5',
           user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
           labels: [{ id: 1, name: 'bug', color: 'b60205', description: 'Bug' }],
+          type: { id: 302, name: 'Bug', color: 'red', description: 'An unexpected problem or behavior' },
           assignees: [],
           milestone: null,
           comments: 0,

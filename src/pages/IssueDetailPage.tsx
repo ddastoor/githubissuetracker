@@ -31,6 +31,7 @@ import { AttachmentPicker } from '../components/attachments/AttachmentPicker';
 import { MarkdownEditor } from '../components/common/MarkdownEditor';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { SyncStatusBadge } from '../components/common/SyncStatusBadge';
+import { IssueTypePill } from '../components/issues/IssueTypePill';
 import { LabelPill } from '../components/issues/LabelPill';
 import { useAuth } from '../context/AuthContext';
 import { useGitHub } from '../context/GitHubContext';
@@ -156,34 +157,38 @@ export function IssueDetailPage() {
         setAvailableLabels(cached.data.labels || []);
         setAvailableAssignees(cached.data.assignees || []);
         setAvailableMilestones(cached.data.milestones || []);
+        if (cached.data.issueTypes) setAvailableTypes(cached.data.issueTypes);
       }
 
       try {
-        const [labelsRes, assigneesRes, milestonesRes] = await Promise.all([
+        const [labelsRes, assigneesRes, milestonesRes, repoIssueTypes] = await Promise.all([
           client.listLabels(owner, repo, controller.signal),
           client.listAssignees(owner, repo, controller.signal),
           client.listMilestones(owner, repo, controller.signal),
+          client.listRepoIssueTypes(owner, repo, controller.signal),
         ]);
+        if (controller.signal.aborted) return;
+        let resolvedTypes = repoIssueTypes;
+        if (resolvedTypes.length === 0 && repoObj?.owner.type === 'Organization') {
+          try {
+            resolvedTypes = await client.listOrgIssueTypes(owner, controller.signal);
+          } catch {
+            resolvedTypes = [];
+          }
+        }
         if (controller.signal.aborted) return;
         setAvailableLabels(labelsRes.data);
         setAvailableAssignees(assigneesRes.data);
         setAvailableMilestones(milestonesRes.data);
+        setAvailableTypes(resolvedTypes);
         await setCached<CachedRepoMetadata>(metaKey, {
           labels: labelsRes.data,
           assignees: assigneesRes.data,
           milestones: milestonesRes.data,
+          issueTypes: resolvedTypes,
         });
       } catch {
         // Non-fatal
-      }
-
-      if (repoObj?.owner.type === 'Organization') {
-        try {
-          const types = await client.listOrgIssueTypes(owner, controller.signal);
-          if (!controller.signal.aborted) setAvailableTypes(types);
-        } catch {
-          if (!controller.signal.aborted) setAvailableTypes([]);
-        }
       }
     })();
 
@@ -563,9 +568,7 @@ export function IssueDetailPage() {
               </span>
 
               {issue.type?.name && (
-                <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 font-medium">
-                  Type: {issue.type.name}
-                </span>
+                <IssueTypePill type={issue.type} testId="issue-detail-type-pill" />
               )}
 
               <span>
@@ -844,6 +847,37 @@ export function IssueDetailPage() {
             {/* Interactive Metadata Sidebar */}
             <aside className="space-y-3 lg:col-span-4 xl:col-span-3 lg:sticky lg:top-6">
               <div className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-4 text-sm">
+                {/* Native GitHub Issue Type Management (Personal & Org repos) */}
+                {(availableTypes.length > 0 || issue.type?.name) && (
+                  <div className="border-b border-[var(--border-subtle)] pb-4">
+                    <label
+                      htmlFor="detail-type-select"
+                      className="block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]"
+                    >
+                      Issue Type
+                    </label>
+                    <select
+                      id="detail-type-select"
+                      disabled={mutatingMeta}
+                      value={issue.type?.name ?? ''}
+                      onChange={(e) => void handleIssueTypeChange(e.target.value)}
+                      data-testid="detail-type-select"
+                      className="touch-btn mt-2 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                    >
+                      <option value="">No issue type</option>
+                      {issue.type?.name &&
+                        !availableTypes.some((t) => t.name === issue.type?.name) && (
+                          <option value={issue.type.name}>{issue.type.name}</option>
+                        )}
+                      {availableTypes.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {/* Labels Management */}
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -982,33 +1016,6 @@ export function IssueDetailPage() {
                     ))}
                   </select>
                 </div>
-
-                {/* Org Issue Type Management (when supported) */}
-                {availableTypes.length > 0 && (
-                  <div className="border-t border-[var(--border-subtle)] pt-3">
-                    <label
-                      htmlFor="detail-type-select"
-                      className="block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]"
-                    >
-                      Issue Type
-                    </label>
-                    <select
-                      id="detail-type-select"
-                      disabled={mutatingMeta}
-                      value={issue.type?.name ?? ''}
-                      onChange={(e) => void handleIssueTypeChange(e.target.value)}
-                      data-testid="detail-type-select"
-                      className="touch-btn mt-2 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
-                    >
-                      <option value="">None</option>
-                      {availableTypes.map((t) => (
-                        <option key={t.id} value={t.name}>
-                          {t.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
 
                 <div className="border-t border-[var(--border-subtle)] pt-3">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">

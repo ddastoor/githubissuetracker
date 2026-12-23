@@ -410,6 +410,9 @@ export class GitHubClient {
     if (params.assignee) {
       query.set('assignee', params.assignee);
     }
+    if (params.type) {
+      query.set('type', params.type);
+    }
 
     const res = await this.request<GitHubIssue[]>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?${query.toString()}`,
@@ -437,6 +440,7 @@ export class GitHubClient {
       state?: 'open' | 'closed' | 'all';
       labels?: string[];
       assignee?: string;
+      type?: string;
       sort?: 'created' | 'updated';
       direction?: 'asc' | 'desc';
       page?: number;
@@ -452,6 +456,12 @@ export class GitHubClient {
     }
     if (params.assignee) {
       qualifiers.push(`assignee:${params.assignee}`);
+    }
+    if (params.type) {
+      const escapedType = params.type.includes(' ')
+        ? `"${params.type.replace(/"/g, '')}"`
+        : params.type;
+      qualifiers.push(`type:${escapedType}`);
     }
     if (params.labels) {
       for (const label of params.labels) {
@@ -598,6 +608,25 @@ export class GitHubClient {
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/milestones?state=open&per_page=100`,
       { signal },
     );
+  }
+
+  async listRepoIssueTypes(
+    owner: string,
+    repo: string,
+    signal?: AbortSignal,
+  ): Promise<GitHubIssueType[]> {
+    try {
+      const res = await this.request<GitHubIssueType[]>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issue-types`,
+        { signal },
+      );
+      return Array.isArray(res.data) ? res.data.filter((t) => t.is_enabled !== false) : [];
+    } catch (err) {
+      if (err instanceof GitHubApiError && (err.status === 404 || err.status === 403)) {
+        return [];
+      }
+      throw err;
+    }
   }
 
   async listOrgIssueTypes(org: string, signal?: AbortSignal): Promise<GitHubIssueType[]> {

@@ -135,6 +135,7 @@ export interface ListIssuesParams {
   state?: 'open' | 'closed' | 'all';
   labels?: string[];
   assignee?: string;
+  type?: string;
   sort?: 'created' | 'updated' | 'comments';
   direction?: 'asc' | 'desc';
   page?: number;

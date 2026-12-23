@@ -233,6 +233,26 @@ describe('GitHubClient requests and error handling', () => {
         if (url.includes('/orgs/acme/issue-types')) {
           return Promise.resolve(new Response(JSON.stringify([{ id: 1, name: 'Bug', is_enabled: true }, { id: 2, name: 'Old', is_enabled: false }]), { status: 200 }));
         }
+        if (url.includes('/repos/dev/app/issue-types')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify([
+                { id: 10, name: 'Bug', color: 'red', is_enabled: true },
+                { id: 11, name: 'Feature', color: 'blue', is_enabled: true },
+                { id: 12, name: 'Disabled', color: 'gray', is_enabled: false },
+              ]),
+              { status: 200 },
+            ),
+          );
+        }
+        if (url.includes('/repos/dev/app/issues?')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify([{ id: 100, number: 1, title: 'Typed Bug', state: 'open', labels: [], assignees: [], type: { id: 10, name: 'Bug', color: 'red' } }]),
+              { status: 200 },
+            ),
+          );
+        }
         if (url.includes('/contents/img.png')) {
           return Promise.resolve(new Response('IMG', { status: 200, headers: { 'Content-Type': 'image/png' } }));
         }
@@ -256,6 +276,14 @@ describe('GitHubClient requests and error handling', () => {
     expect((await client.listAssignees('dev', 'app')).data[0].login).toBe('dev');
     expect((await client.listMilestones('dev', 'app')).data[0].title).toBe('v1');
     expect((await client.listOrgIssueTypes('acme')).map((t) => t.name)).toEqual(['Bug']);
+    expect((await client.listRepoIssueTypes('dev', 'app')).map((t) => t.name)).toEqual([
+      'Bug',
+      'Feature',
+    ]);
+    expect(await client.listRepoIssueTypes('dev', 'missing')).toEqual([]);
+    expect((await client.listIssues('dev', 'app', { type: 'Bug' })).data[0].type?.name).toBe(
+      'Bug',
+    );
 
     const blob = await client.getRawContentBlob('dev', 'app', 'img.png', 'main');
     expect(blob.size).toBe(3);
