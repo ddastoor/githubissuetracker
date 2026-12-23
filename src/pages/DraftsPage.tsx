@@ -114,7 +114,7 @@ export function DraftsPage() {
       )}
 
       {!loading && drafts.length > 0 && (
-        <ul data-testid="drafts-list" className="space-y-2.5">
+        <ul data-testid="drafts-list" className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {drafts.map((draft) => {
             const resumeUrl = draft.repoFullName
               ? `/repos/${draft.repoFullName}/new?draft=${encodeURIComponent(draft.id)}`

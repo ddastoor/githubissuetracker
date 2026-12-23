@@ -166,6 +166,8 @@ export function SettingsPage() {
         </div>
       )}
 
+      {/* 2-column balanced layout on wide PC screens, single column on mobile/tablet */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
       {/* Appearance */}
       <section className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-5">
         <h2 className="text-lg font-semibold">Appearance</h2>
@@ -661,6 +663,7 @@ export function SettingsPage() {
           </div>
         </dl>
       </section>
+      </div>
     </div>
   );
 }

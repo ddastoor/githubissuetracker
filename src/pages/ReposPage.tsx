@@ -104,8 +104,8 @@ export function ReposPage() {
       )}
 
       {/* Search & Filter Controls */}
-      <div className="space-y-3">
-        <div className="relative">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative flex-1 lg:max-w-xl">
           <Search
             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]"
             aria-hidden="true"
@@ -196,7 +196,7 @@ export function ReposPage() {
 
       {/* Repository List */}
       {visibleRepos.length > 0 && (
-        <ul data-testid="repo-list" className="space-y-2.5">
+        <ul data-testid="repo-list" className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {visibleRepos.map((repo) => {
             const isFav = favSet.has(repo.full_name.toLowerCase());
             const isDefault =
@@ -207,14 +207,14 @@ export function ReposPage() {
               <li
                 key={repo.id}
                 data-testid={`repo-card-${repo.full_name}`}
-                className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] flex flex-col justify-between gap-3.5"
               >
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openRepoIssues(repo.full_name)}
-                      className="min-w-0 text-left text-base font-semibold text-[var(--text-primary)] hover:text-[var(--accent-primary)] hover:underline break-all"
+                      className="min-w-0 text-left text-base font-semibold text-[var(--text-primary)] hover:text-[var(--accent-soft-text)] hover:underline break-words"
                     >
                       <span className="text-[var(--text-secondary)] font-normal">
                         {repo.owner.login}/
@@ -270,7 +270,7 @@ export function ReposPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--border-subtle)] pt-3 shrink-0">
                   <button
                     type="button"
                     onClick={() => toggleFavouriteRepo(repo.full_name)}

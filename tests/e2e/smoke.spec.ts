@@ -42,9 +42,12 @@ test.describe('Headless Chromium smoke test (§19.1)', () => {
     expect(manifestJson.version).toBe(pkg.version);
     expect(requestedUrls.length).toBeGreaterThan(0);
 
-    // Simulate user interaction (expand PAT guide & toggle theme)
-    await page.getByRole('button', { name: /how to create a minimal fine-grained pat/i }).click();
-    await expect(page.getByText(/grant only these minimum repository permissions/i)).toBeVisible();
+    // Simulate user interaction (toggle theme on Login & verify PAT guide visible on desktop)
+    await expect(page.getByText(/grant only these minimum/i)).toBeVisible();
+    await page.getByTestId('login-theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.getByTestId('login-theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
     // Capture screenshot
     const screenshotDir = resolve(process.cwd(), 'test-results', 'screenshots');

@@ -585,8 +585,8 @@ export function IssueDetailPage() {
           </header>
 
           {/* Body + Metadata Grid */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="space-y-4 lg:col-span-2 min-w-0">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+            <div className="space-y-4 lg:col-span-8 xl:col-span-9 min-w-0">
               {/* Issue Description OR Inline Edit Form */}
               {editingIssue ? (
                 <section
@@ -842,7 +842,7 @@ export function IssueDetailPage() {
             </div>
 
             {/* Interactive Metadata Sidebar */}
-            <aside className="space-y-3">
+            <aside className="space-y-3 lg:col-span-4 xl:col-span-3 lg:sticky lg:top-6">
               <div className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-4 text-sm">
                 {/* Labels Management */}
                 <div>

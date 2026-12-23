@@ -71,7 +71,7 @@ export function AppShell() {
   return (
     <div className="min-h-dvh flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--border-default)] bg-[var(--bg-surface)]">
+      <aside className="hidden lg:flex lg:w-72 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--border-default)] bg-[var(--bg-surface)]">
         <div className="p-4">
           <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--border-subtle)]">
             <Link to={issuesHref} className="min-w-0 font-semibold tracking-tight text-base truncate">
@@ -183,13 +183,13 @@ export function AppShell() {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-4 pb-24 sm:px-6 lg:py-6 lg:pb-8">
+        <main className="mx-auto w-full max-w-[90rem] flex-1 px-3 py-4 pb-24 sm:px-6 lg:px-8 lg:py-6 lg:pb-8 xl:px-10">
           <Outlet />
         </main>
 
         {/* Subtle desktop footer */}
-        <footer className="hidden lg:block border-t border-[var(--border-subtle)] px-6 py-3 text-xs text-[var(--text-muted)]">
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-2">
+        <footer className="hidden lg:block border-t border-[var(--border-subtle)] px-8 py-3 text-xs text-[var(--text-muted)] xl:px-10">
+          <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-2">
             <span>GitHub Issue Tracker — GitHub is the source of truth</span>
             <span data-testid="app-version">v{versionInfo.version}</span>
           </div>

@@ -555,10 +555,141 @@ export function IssueComposerPage() {
       <form
         onSubmit={handleSubmit}
         noValidate
-        className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-4"
+        className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start"
       >
-        {/* Target Repository & Template Row */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* Main Composer Column */}
+        <div className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-4 lg:col-span-8 xl:col-span-9">
+          {/* Title */}
+          <div>
+            <label htmlFor="composer-title" className="block text-sm font-medium">
+              Title <span className="text-[var(--danger)]">*</span>
+            </label>
+            <input
+              id="composer-title"
+              type="text"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (error) setError(null);
+              }}
+              placeholder="Concise summary of the issue or task…"
+              disabled={submitting}
+              data-testid="composer-title-input"
+              className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)]"
+            />
+          </div>
+
+          {activeTemplate?.isYamlForm && (
+            <div
+              role="status"
+              data-testid="yaml-form-notice"
+              className="flex items-start gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)]"
+            >
+              <Info
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-soft-text)]"
+                aria-hidden="true"
+              />
+              <span>
+                This repository template is a GitHub YAML Issue Form. Its sections have been
+                expanded into a structured Markdown scaffold; GitHub&apos;s native required-field
+                validations are not enforced client-side.
+              </span>
+            </div>
+          )}
+
+          {/* Markdown Editor with Attachment Tray */}
+          <MarkdownEditor
+            id="composer-body"
+            label="Description"
+            value={body}
+            onChange={setBody}
+            rows={10}
+            disabled={submitting}
+            testIdPrefix="composer-body"
+            footerActions={
+              <AttachmentPicker
+                attachments={attachments}
+                onChange={setAttachments}
+                compressImages={compressImages}
+                onToggleCompress={setCompressImages}
+                disabled={submitting}
+                onRetryItem={(id) => void handleRetrySingleAttachment(id)}
+                targetSummary={attachmentTargetSummary}
+                testIdPrefix="composer-attachments"
+              />
+            }
+          />
+
+          {/* Action Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={submitting || !hasDraftContent}
+                data-testid="save-draft-button"
+                onClick={() => void handleManualSaveDraft()}
+                className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                Save draft
+              </button>
+
+              {draftSavedAt && !confirmDiscard && (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  data-testid="discard-draft-button"
+                  onClick={() => setConfirmDiscard(true)}
+                  className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Discard
+                </button>
+              )}
+
+              {confirmDiscard && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="confirm-discard-draft-button"
+                    onClick={() => void handleDiscardDraft()}
+                    className="touch-btn rounded-xl bg-[var(--danger-solid)] px-3 text-xs font-semibold text-white"
+                  >
+                    Confirm discard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDiscard(false)}
+                    className="touch-btn rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+                  >
+                    Keep
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to={owner && repo ? `/repos/${owner}/${repo}/issues` : '/repos'}
+                className="touch-btn inline-flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                Cancel
+              </Link>
+              <button
+                type="submit"
+                disabled={submitting}
+                data-testid="composer-submit-button"
+                className="touch-btn inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                {submitStatus || (submitting ? 'Creating issue…' : 'Create Issue')}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Right Sidebar (Desktop) / Stacked Panel (Mobile): Repo, Template & Metadata */}
+        <aside className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-4 lg:col-span-4 xl:col-span-3 lg:sticky lg:top-6">
           <div>
             <label htmlFor="composer-repo" className="block text-sm font-medium">
               Repository
@@ -594,7 +725,7 @@ export function IssueComposerPage() {
               htmlFor="composer-template"
               className="flex items-center gap-1.5 text-sm font-medium"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-soft-text)]" aria-hidden="true" />
               Template (optional)
             </label>
             <select
@@ -625,275 +756,147 @@ export function IssueComposerPage() {
               </optgroup>
             </select>
           </div>
-        </div>
 
-        {activeTemplate?.isYamlForm && (
-          <div
-            role="status"
-            data-testid="yaml-form-notice"
-            className="flex items-start gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)]"
-          >
-            <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]"
-              aria-hidden="true"
-            />
-            <span>
-              This repository template is a GitHub YAML Issue Form. Its sections have been expanded
-              into a structured Markdown scaffold; GitHub&apos;s native required-field validations
-              are not enforced client-side.
-            </span>
-          </div>
-        )}
+          {/* Collapsible Metadata Controls */}
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+            <button
+              type="button"
+              onClick={() => setShowMetadata((v) => !v)}
+              aria-expanded={showMetadata}
+              data-testid="composer-metadata-toggle"
+              className="touch-btn flex w-full items-center justify-between px-3 text-sm font-medium"
+            >
+              <span className="truncate">
+                Metadata{metadataBadgeCount > 0 ? ` (${metadataBadgeCount})` : ''}
+              </span>
+              {showMetadata ? (
+                <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+            </button>
 
-        {/* Title */}
-        <div>
-          <label htmlFor="composer-title" className="block text-sm font-medium">
-            Title <span className="text-[var(--danger)]">*</span>
-          </label>
-          <input
-            id="composer-title"
-            type="text"
-            value={title}
-            onChange={(e) => {
-              setTitle(e.target.value);
-              if (error) setError(null);
-            }}
-            placeholder="Concise summary of the issue or task…"
-            disabled={submitting}
-            data-testid="composer-title-input"
-            className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent-primary)]"
-          />
-        </div>
+            {showMetadata && (
+              <div className="border-t border-[var(--border-subtle)] p-3 space-y-4">
+                {issueTypes.length > 0 && (
+                  <div>
+                    <label
+                      htmlFor="composer-issue-type"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Issue type
+                    </label>
+                    <select
+                      id="composer-issue-type"
+                      value={selectedIssueType}
+                      onChange={(e) => setSelectedIssueType(e.target.value)}
+                      data-testid="composer-issue-type-select"
+                      className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm"
+                    >
+                      <option value="">No issue type</option>
+                      {issueTypes.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-        {/* Markdown Editor with Attachment Tray */}
-        <MarkdownEditor
-          id="composer-body"
-          label="Description"
-          value={body}
-          onChange={setBody}
-          disabled={submitting}
-          testIdPrefix="composer-body"
-          footerActions={
-            <AttachmentPicker
-              attachments={attachments}
-              onChange={setAttachments}
-              compressImages={compressImages}
-              onToggleCompress={setCompressImages}
-              disabled={submitting}
-              onRetryItem={(id) => void handleRetrySingleAttachment(id)}
-              targetSummary={attachmentTargetSummary}
-              testIdPrefix="composer-attachments"
-            />
-          }
-        />
+                <div>
+                  <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Labels
+                  </span>
+                  {labels.length === 0 ? (
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      No labels loaded for this repository.
+                    </p>
+                  ) : (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {labels.map((label) => {
+                        const active = selectedLabels.includes(label.name);
+                        return (
+                          <button
+                            key={label.id}
+                            type="button"
+                            onClick={() => toggleLabel(label.name)}
+                            aria-pressed={active}
+                            data-testid={`composer-label-${label.name}`}
+                            className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                              active
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
+                                : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {label.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
-        {/* Collapsible Metadata Controls */}
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-          <button
-            type="button"
-            onClick={() => setShowMetadata((v) => !v)}
-            aria-expanded={showMetadata}
-            data-testid="composer-metadata-toggle"
-            className="touch-btn flex w-full items-center justify-between px-3.5 text-sm font-medium"
-          >
-            <span>
-              Metadata: Labels, Assignees, Milestone{issueTypes.length > 0 ? ', Type' : ''}
-              {metadataBadgeCount > 0 ? ` (${metadataBadgeCount} selected)` : ''}
-            </span>
-            {showMetadata ? (
-              <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />
-            )}
-          </button>
+                <div>
+                  <span className="block text-xs font-medium text-[var(--text-secondary)]">
+                    Assignees
+                  </span>
+                  {assignees.length === 0 ? (
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">
+                      No assignable users loaded.
+                    </p>
+                  ) : (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {assignees.map((user) => {
+                        const active = selectedAssignees.includes(user.login);
+                        return (
+                          <button
+                            key={user.id}
+                            type="button"
+                            onClick={() => toggleAssignee(user.login)}
+                            aria-pressed={active}
+                            data-testid={`composer-assignee-${user.login}`}
+                            className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
+                              active
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
+                                : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            @{user.login}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
-          {showMetadata && (
-            <div className="border-t border-[var(--border-subtle)] p-3.5 space-y-4">
-              {issueTypes.length > 0 && (
                 <div>
                   <label
-                    htmlFor="composer-issue-type"
+                    htmlFor="composer-milestone"
                     className="block text-xs font-medium text-[var(--text-secondary)]"
                   >
-                    Issue type
+                    Milestone
                   </label>
                   <select
-                    id="composer-issue-type"
-                    value={selectedIssueType}
-                    onChange={(e) => setSelectedIssueType(e.target.value)}
-                    data-testid="composer-issue-type-select"
+                    id="composer-milestone"
+                    value={selectedMilestone ?? ''}
+                    onChange={(e) =>
+                      setSelectedMilestone(e.target.value ? Number(e.target.value) : null)
+                    }
+                    data-testid="composer-milestone-select"
                     className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm"
                   >
-                    <option value="">No issue type</option>
-                    {issueTypes.map((t) => (
-                      <option key={t.id} value={t.name}>
-                        {t.name}
+                    <option value="">No milestone</option>
+                    {milestones.map((m) => (
+                      <option key={m.id} value={m.number}>
+                        {m.title}
                       </option>
                     ))}
                   </select>
                 </div>
-              )}
-
-              <div>
-                <span className="block text-xs font-medium text-[var(--text-secondary)]">
-                  Labels
-                </span>
-                {labels.length === 0 ? (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    No labels loaded for this repository.
-                  </p>
-                ) : (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {labels.map((label) => {
-                      const active = selectedLabels.includes(label.name);
-                      return (
-                        <button
-                          key={label.id}
-                          type="button"
-                          onClick={() => toggleLabel(label.name)}
-                          aria-pressed={active}
-                          data-testid={`composer-label-${label.name}`}
-                          className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
-                            active
-                              ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
-                              : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          {label.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <span className="block text-xs font-medium text-[var(--text-secondary)]">
-                  Assignees
-                </span>
-                {assignees.length === 0 ? (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">
-                    No assignable users loaded.
-                  </p>
-                ) : (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {assignees.map((user) => {
-                      const active = selectedAssignees.includes(user.login);
-                      return (
-                        <button
-                          key={user.id}
-                          type="button"
-                          onClick={() => toggleAssignee(user.login)}
-                          aria-pressed={active}
-                          data-testid={`composer-assignee-${user.login}`}
-                          className={`min-h-8 rounded-full border px-2.5 text-xs font-medium ${
-                            active
-                              ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
-                              : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                          }`}
-                        >
-                          @{user.login}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="composer-milestone"
-                  className="block text-xs font-medium text-[var(--text-secondary)]"
-                >
-                  Milestone
-                </label>
-                <select
-                  id="composer-milestone"
-                  value={selectedMilestone ?? ''}
-                  onChange={(e) =>
-                    setSelectedMilestone(e.target.value ? Number(e.target.value) : null)
-                  }
-                  data-testid="composer-milestone-select"
-                  className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm"
-                >
-                  <option value="">No milestone</option>
-                  {milestones.map((m) => (
-                    <option key={m.id} value={m.number}>
-                      {m.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Action Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={submitting || !hasDraftContent}
-              data-testid="save-draft-button"
-              onClick={() => void handleManualSaveDraft()}
-              className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-              Save draft
-            </button>
-
-            {draftSavedAt && !confirmDiscard && (
-              <button
-                type="button"
-                disabled={submitting}
-                data-testid="discard-draft-button"
-                onClick={() => setConfirmDiscard(true)}
-                className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
-              >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Discard
-              </button>
-            )}
-
-            {confirmDiscard && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  data-testid="confirm-discard-draft-button"
-                  onClick={() => void handleDiscardDraft()}
-                  className="touch-btn rounded-xl bg-[var(--danger-solid)] px-3 text-xs font-semibold text-white"
-                >
-                  Confirm discard
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmDiscard(false)}
-                  className="touch-btn rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs"
-                >
-                  Keep
-                </button>
               </div>
             )}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to={owner && repo ? `/repos/${owner}/${repo}/issues` : '/repos'}
-              className="touch-btn inline-flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-            >
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              disabled={submitting}
-              data-testid="composer-submit-button"
-              className="touch-btn inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              {submitStatus || (submitting ? 'Creating issue…' : 'Create Issue')}
-            </button>
-          </div>
-        </div>
+        </aside>
       </form>
     </div>
   );
