@@ -3,6 +3,7 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GitHubProvider } from './context/GitHubContext';
+import { GoogleSyncProvider } from './context/GoogleSyncContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { DraftsPage } from './pages/DraftsPage';
 import { IssueComposerPage } from './pages/IssueComposerPage';
@@ -67,11 +68,13 @@ export function App() {
     <ErrorBoundary>
       <SettingsProvider>
         <AuthProvider>
-          <GitHubProvider>
-            <HashRouter>
-              <AuthenticatedRoutes />
-            </HashRouter>
-          </GitHubProvider>
+          <GoogleSyncProvider>
+            <GitHubProvider>
+              <HashRouter>
+                <AuthenticatedRoutes />
+              </HashRouter>
+            </GitHubProvider>
+          </GoogleSyncProvider>
         </AuthProvider>
       </SettingsProvider>
     </ErrorBoundary>

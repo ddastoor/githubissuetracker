@@ -21,3 +21,7 @@ Because GitHub Issue Tracker is intentionally a **100% static Single Page Applic
    - Authenticated PATs have a 5,000 requests/hour core API quota (and 30 requests/minute on `/search/issues`). Heavy searching or frequent manual refreshes can approach the search quota; searches are debounced (`300ms`) and live core quota status is displayed in Settings.
 7. **Browser Storage Limits & Private Browsing**:
    - Local drafts and pending photo blobs are stored in IndexedDB (`github-issue-tracker-db`). If browser storage is restricted or full, the app degrades gracefully to in-memory storage with a visible warning rather than crashing.
+8. **Google Cloud Sync 1-Hour Browser Token Limit & Text-Only Draft Sync**:
+   - Because Google Identity Services (GIS) in a zero-backend static SPA issues ~1-hour access tokens without long-lived refresh tokens, silent token renewal may occasionally require a 1-tap **Reconnect Google Sync** click when browser cookie policies block background renewal (you stay seamlessly signed into GitHub).
+   - Binary photo attachments in unsent drafts stay local in IndexedDB and are not uploaded to Google Drive `appDataFolder`; only text drafts, settings, and the GitHub PAT sync across devices.
+   - If you enable the optional client-side AES-256-GCM vault passphrase, forgotten passphrases cannot be recovered because decryption occurs solely in your browser.

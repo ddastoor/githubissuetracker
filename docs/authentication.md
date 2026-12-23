@@ -6,7 +6,14 @@ Because this application is a **pure static SPA hosted on GitHub Pages** with no
 - Standard GitHub OAuth Apps require a `client_secret` during code exchange, which cannot be stored safely in client-side JavaScript.
 - Even with PKCE or GitHub's OAuth Device Flow, GitHub's token endpoints (`https://github.com/login/oauth/access_token` and `https://github.com/login/device/code`) omit `Access-Control-Allow-Origin` headers and are blocked by browser CORS policy.
 
-Authenticating directly against `https://api.github.com` with a **Fine-Grained Personal Access Token** (or Classic PAT) keeps the app 100% backend-free and ensures your token is transmitted **only** to `https://api.github.com`.
+Authenticating directly against `https://api.github.com` with a **Fine-Grained Personal Access Token** (or Classic PAT) keeps the app 100% backend-free and ensures your token is transmitted **only** to `https://api.github.com` (and optionally synced to your own private Google Drive `appDataFolder` if you enable [Google Cloud Sync](google-sync.md)).
+
+## Cross-Device Sync via Google Account (Optional)
+
+Instead of manually pasting your GitHub PAT on every browser or phone, you can click **Continue with Google** on the sign-in screen (or **Connect Google Account** in Settings):
+- Uses Google Identity Services (GIS) with the non-sensitive `drive.appdata` scope to store your GitHub PAT, settings, and text drafts in your own hidden Google Drive `appDataFolder`.
+- Supports an optional client-side **AES-256-GCM vault passphrase** (Web Crypto `PBKDF2-SHA-256`, 600,000 iterations) so Google Drive only ever stores authenticated ciphertext.
+- Standalone local PAT-only login remains fully supported with zero Google calls if you prefer not to use cloud sync. See [Google Account Sign-In & Cloud Sync](google-sync.md) for setup details.
 
 ## Recommended Setup: Fine-Grained PAT (Least Privilege)
 

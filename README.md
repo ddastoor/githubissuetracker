@@ -7,8 +7,9 @@ A fast, clean, mobile-first personal front end for **GitHub Issues** across pers
 
 ## Key Features
 
-- **100% Static SPA on GitHub Pages**: Runs entirely in the browser and talks directly to the GitHub REST API (`api.github.com`) with no custom backend or server-side database.
-- **Personal Access Token (PAT) Authentication**: Supports fine-grained and classic PATs with guided minimum-permission setup, live validation, explicit `sessionStorage` vs `localStorage` persistence choice, expired/revoked token handling, and clean logout.
+- **100% Static SPA on GitHub Pages**: Runs entirely in the browser and talks directly to the GitHub REST API (`api.github.com`) and optional Google Drive App Data API (`googleapis.com`) with no custom backend or server-side database.
+- **Google Account Cloud Sync & Optional AES-256-GCM Vault**: Sign in with Google via Google Identity Services (GIS) to sync your GitHub PAT, appearance/repository settings, and text-only drafts across PC and Android Chrome inside your private Google Drive `appDataFolder`, with optional client-side Web Crypto `PBKDF2-SHA-256` (600,000 iterations) + `AES-256-GCM` passphrase encryption.
+- **Personal Access Token (PAT) Authentication**: Supports fine-grained and classic PATs (either backed up via Google Sync or standalone local-only login) with guided minimum-permission setup, live validation, explicit `sessionStorage` vs `localStorage` persistence choice, expired/revoked token handling, and clean logout.
 - **Personal & Organization Repositories**: Paginated retrieval across owned, collaborator, and organization repositories with instant search, filters (`All`, `Favourites`, `Recent`, `Personal`, `Orgs`, `Private`), default repository, and 1-tap quick repo switching.
 - **Comprehensive Issue Management**:
   - Open / Closed / All filtering, debounced title & direct `#number` search, label & assignee filters, created/updated sorting, pagination, and automatic pull-request exclusion.
@@ -50,6 +51,7 @@ npm run dev
 
 - [Architecture Overview](docs/architecture.md)
 - [Authentication & GitHub Permissions](docs/authentication.md)
+- [Google Account Sign-In & Cloud Sync](docs/google-sync.md)
 - [Testing Strategy & Commands](docs/testing.md)
 - [Headless Ubuntu Testing Setup](docs/headless-testing.md)
 - [GitHub Pages Deployment](docs/deployment.md)

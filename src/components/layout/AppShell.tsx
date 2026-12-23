@@ -2,21 +2,26 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   CircleDot,
+  Cloud,
+  CloudOff,
   FileEdit,
   FolderGit2,
   LogOut,
   Plus,
+  RefreshCw,
   Settings,
   WifiOff,
 } from 'lucide-react';
 import { getVersionInfo } from '../../config/version';
 import { useAuth } from '../../context/AuthContext';
+import { useGoogleSync } from '../../context/GoogleSyncContext';
 import { useSettings } from '../../context/SettingsContext';
 import { QuickRepoSwitcher } from '../repos/QuickRepoSwitcher';
 
 export function AppShell() {
   const { session, logout } = useAuth();
   const { settings } = useSettings();
+  const { status: googleStatus, profile: googleProfile, reconnectGoogle } = useGoogleSync();
   const location = useLocation();
   const versionInfo = getVersionInfo();
   const [isOffline, setIsOffline] = useState(
@@ -119,6 +124,52 @@ export function AppShell() {
         </div>
 
         <div className="border-t border-[var(--border-subtle)] p-4 space-y-3">
+          {/* Compact Google Cloud Sync Status Pill */}
+          {googleStatus === 'reconnect_needed' && (
+            <button
+              type="button"
+              onClick={() => void reconnectGoogle()}
+              data-testid="sidebar-reconnect-google"
+              className="touch-btn flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] px-3 text-xs font-medium text-[var(--warning)] hover:opacity-90"
+            >
+              <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Reconnect Google Sync</span>
+            </button>
+          )}
+          {(googleStatus === 'synced' ||
+            googleStatus === 'syncing' ||
+            googleStatus === 'connecting' ||
+            googleStatus === 'error') && (
+            <Link
+              to="/settings"
+              data-testid="sidebar-google-status"
+              className="flex items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]"
+            >
+              {googleStatus === 'syncing' || googleStatus === 'connecting' ? (
+                <RefreshCw
+                  className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-soft-text)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Cloud
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    googleStatus === 'error'
+                      ? 'text-[var(--danger)]'
+                      : 'text-[var(--open-green)]'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              <span className="min-w-0 flex-1 truncate">
+                {googleStatus === 'syncing' || googleStatus === 'connecting'
+                  ? 'Syncing to Google…'
+                  : googleStatus === 'error'
+                    ? 'Google Sync error'
+                    : googleProfile?.email || 'Google Synced'}
+              </span>
+            </Link>
+          )}
+
           {session && (
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -163,6 +214,28 @@ export function AppShell() {
         <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 lg:hidden">
           <QuickRepoSwitcher activeRepo={activeRepo} compact />
           <div className="flex shrink-0 items-center gap-1.5">
+            {googleStatus === 'reconnect_needed' && (
+              <button
+                type="button"
+                onClick={() => void reconnectGoogle()}
+                data-testid="mobile-reconnect-google"
+                aria-label="Reconnect Google Sync"
+                className="inline-flex h-8 items-center gap-1 rounded-full border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 text-xs font-medium text-[var(--warning)]"
+              >
+                <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Reconnect</span>
+              </button>
+            )}
+            {googleStatus === 'synced' && (
+              <Link
+                to="/settings"
+                aria-label="Google Synced"
+                title="Google Cloud Sync active"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--open-green)]"
+              >
+                <Cloud className="h-4 w-4" aria-hidden="true" />
+              </Link>
+            )}
             <span
               data-testid="mobile-version"
               className="rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--text-secondary)]"

@@ -43,6 +43,7 @@ jobs:
       - name: Build production SPA for GitHub Pages base path
         env:
           VITE_BASE_PATH: /githubissuetracker/
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
         run: npm run build
 
       - name: Verify synchronized application version

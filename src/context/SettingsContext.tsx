@@ -22,6 +22,8 @@ import {
   applyAppearanceToDocument,
   clearStoredSettings,
   loadSettings,
+  normalizeSettings,
+  readSettingsUpdatedAt,
   saveSettings,
   subscribeSystemTheme,
   toggleRepoInFavourites,
@@ -29,6 +31,8 @@ import {
 
 interface SettingsContextValue {
   settings: UserSettings;
+  settingsUpdatedAt: number;
+  settingsRevision: number;
   resolvedTheme: ResolvedTheme;
   storageWarning: string | null;
   setTheme: (theme: ThemePreference) => void;
@@ -38,7 +42,8 @@ interface SettingsContextValue {
   toggleFavouriteRepo: (repoFullName: string) => void;
   recordRecentRepo: (repoFullName: string) => void;
   updateAttachmentConfig: (patch: Partial<AttachmentConfig>) => void;
-  resetPreferences: () => void;
+  resetPreferences: (opts?: { silent?: boolean }) => void;
+  replaceSettingsFromSync: (nextSettings: UserSettings, updatedAt: number) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -46,6 +51,8 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const initial = useMemo(() => loadSettings(), []);
   const [settings, setSettings] = useState<UserSettings>(initial.settings);
+  const [settingsUpdatedAt, setSettingsUpdatedAt] = useState<number>(() => readSettingsUpdatedAt());
+  const [settingsRevision, setSettingsRevision] = useState<number>(0);
   const [storageWarning, setStorageWarning] = useState<string | null>(initial.storageWarning);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     applyAppearanceToDocument(initial.settings),
@@ -64,12 +71,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [settings.theme]);
 
   const commitSettings = useCallback((updater: (prev: UserSettings) => UserSettings) => {
+    const now = Date.now();
     setSettings((prev) => {
       const next = updater(prev);
-      const warning = saveSettings(next);
+      const warning = saveSettings(next, now);
       setStorageWarning(warning);
       return next;
     });
+    setSettingsUpdatedAt(now);
+    setSettingsRevision((r) => r + 1);
   }, []);
 
   const setTheme = useCallback(
@@ -119,19 +129,34 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [commitSettings],
   );
 
-  const resetPreferences = useCallback(() => {
+  const resetPreferences = useCallback((opts?: { silent?: boolean }) => {
     clearStoredSettings();
     const defaults: UserSettings = {
       ...DEFAULT_SETTINGS,
       attachmentConfig: { ...DEFAULT_ATTACHMENT_CONFIG },
     };
+    const now = Date.now();
     setSettings(defaults);
+    setSettingsUpdatedAt(opts?.silent ? 0 : now);
     setStorageWarning(null);
+    if (!opts?.silent) {
+      setSettingsRevision((r) => r + 1);
+    }
+  }, []);
+
+  const replaceSettingsFromSync = useCallback((nextSettings: UserSettings, updatedAt: number) => {
+    const normalized = normalizeSettings(nextSettings);
+    const warning = saveSettings(normalized, updatedAt);
+    setSettings(normalized);
+    setSettingsUpdatedAt(updatedAt);
+    setStorageWarning(warning);
   }, []);
 
   const value = useMemo<SettingsContextValue>(
     () => ({
       settings,
+      settingsUpdatedAt,
+      settingsRevision,
       resolvedTheme,
       storageWarning,
       setTheme,
@@ -142,9 +167,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       recordRecentRepo,
       updateAttachmentConfig,
       resetPreferences,
+      replaceSettingsFromSync,
     }),
     [
       settings,
+      settingsUpdatedAt,
+      settingsRevision,
       resolvedTheme,
       storageWarning,
       setTheme,
@@ -155,6 +183,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       recordRecentRepo,
       updateAttachmentConfig,
       resetPreferences,
+      replaceSettingsFromSync,
     ],
   );
 

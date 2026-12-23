@@ -13,6 +13,7 @@ import {
   AuthError,
   clearStoredCredentials,
   detectTokenKind,
+  readAuthUpdatedAt,
   readPreferredPersistence,
   readStoredCredentials,
   saveStoredCredentials,
@@ -25,10 +26,17 @@ export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';
 interface AuthContextValue {
   status: AuthStatus;
   session: AuthSession | null;
+  authUpdatedAt: number;
+  authRevision: number;
   authNotice: string | null;
   storageWarning: string | null;
   preferredPersistence: AuthPersistence;
   login: (token: string, persistence: AuthPersistence) => Promise<void>;
+  loginFromSync: (
+    token: string,
+    persistence: AuthPersistence,
+    updatedAt: number,
+  ) => Promise<void>;
   logout: (notice?: string) => void;
   switchPersistence: (nextPersistence: AuthPersistence) => void;
   handleAuthExpired: (reason?: string) => void;
@@ -40,6 +48,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('initializing');
   const [session, setSession] = useState<AuthSession | null>(null);
+  const [authUpdatedAt, setAuthUpdatedAt] = useState<number>(() => readAuthUpdatedAt());
+  const [authRevision, setAuthRevision] = useState<number>(0);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
   const [preferredPersistence, setPreferredPersistence] = useState<AuthPersistence>(() =>
@@ -53,12 +63,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const existingUpdatedAt = readAuthUpdatedAt() || Date.now();
     const controller = new AbortController();
     verifyGitHubToken(stored.token, controller.signal)
       .then(({ user, scopes, tokenKind }) => {
         if (controller.signal.aborted) return;
-        const warn = saveStoredCredentials(stored.token, stored.persistence, user);
+        const warn = saveStoredCredentials(stored.token, stored.persistence, user, existingUpdatedAt);
         setStorageWarning(warn);
+        setAuthUpdatedAt(existingUpdatedAt);
         setSession({
           token: stored.token,
           persistence: stored.persistence,
@@ -85,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         clearStoredCredentials();
         setSession(null);
+        setAuthUpdatedAt(0);
         setStatus('unauthenticated');
         setAuthNotice(
           err instanceof Error
@@ -99,9 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (rawToken: string, persistence: AuthPersistence) => {
     const trimmed = rawToken.trim();
     const { user, scopes, tokenKind } = await verifyGitHubToken(trimmed);
-    const warn = saveStoredCredentials(trimmed, persistence, user);
+    const now = Date.now();
+    const warn = saveStoredCredentials(trimmed, persistence, user, now);
     setStorageWarning(warn);
     setPreferredPersistence(persistence);
+    setAuthUpdatedAt(now);
     setSession({
       token: trimmed,
       persistence,
@@ -111,12 +126,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     setAuthNotice(null);
     setStatus('authenticated');
+    setAuthRevision((r) => r + 1);
   }, []);
+
+  const loginFromSync = useCallback(
+    async (rawToken: string, persistence: AuthPersistence, updatedAt: number) => {
+      const trimmed = rawToken.trim();
+      const { user, scopes, tokenKind } = await verifyGitHubToken(trimmed);
+      const stamp = updatedAt > 0 ? updatedAt : Date.now();
+      const warn = saveStoredCredentials(trimmed, persistence, user, stamp);
+      setStorageWarning(warn);
+      setPreferredPersistence(persistence);
+      setAuthUpdatedAt(stamp);
+      setSession({
+        token: trimmed,
+        persistence,
+        user,
+        scopes,
+        tokenKind,
+      });
+      setAuthNotice(null);
+      setStatus('authenticated');
+    },
+    [],
+  );
 
   const logout = useCallback((notice?: string) => {
     clearStoredCredentials();
     void clearAllCache();
     setSession(null);
+    setAuthUpdatedAt(0);
     setStorageWarning(null);
     setAuthNotice(notice ?? null);
     setStatus('unauthenticated');
@@ -136,11 +175,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (nextPersistence: AuthPersistence) => {
       setPreferredPersistence(nextPersistence);
       if (!session) return;
-      const warn = saveStoredCredentials(session.token, nextPersistence, session.user);
+      const warn = saveStoredCredentials(
+        session.token,
+        nextPersistence,
+        session.user,
+        authUpdatedAt || Date.now(),
+      );
       setStorageWarning(warn);
       setSession((prev) => (prev ? { ...prev, persistence: nextPersistence } : prev));
     },
-    [session],
+    [session, authUpdatedAt],
   );
 
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
@@ -149,10 +193,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       session,
+      authUpdatedAt,
+      authRevision,
       authNotice,
       storageWarning,
       preferredPersistence,
       login,
+      loginFromSync,
       logout,
       switchPersistence,
       handleAuthExpired,
@@ -161,10 +208,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       status,
       session,
+      authUpdatedAt,
+      authRevision,
       authNotice,
       storageWarning,
       preferredPersistence,
       login,
+      loginFromSync,
       logout,
       switchPersistence,
       handleAuthExpired,
