@@ -32,6 +32,6 @@ gh api -X POST repos/ddastoor/githubissuetracker/pages -f build_type=workflow
 
 ## Post-Deployment Verification Checklist
 
-1. Confirm the `Deploy to GitHub Pages` Actions workflow succeeded on the target commit.
+1. Confirm the `Deploy to GitHub Pages` Actions workflow succeeded on the target commit (note: `ddastoor/githubissuetracker` uses Git's SHA-256 object format, so the workflow uses native `git clone` rather than `actions/checkout@v4`'s SHA-1-initialized fetch).
 2. Fetch `https://ddastoor.github.io/githubissuetracker/version.json` and confirm `"version"` matches the latest GitHub Release tag (`vX.Y.Z`).
 3. Load `https://ddastoor.github.io/githubissuetracker/` and refresh a nested route (`#/settings`) in headless Chromium confirming zero console errors, zero 404 assets, and matching `window.__APP_VERSION__`.

@@ -19,8 +19,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 object-format compatible)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --no-tags --depth=1 --branch main "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
+          if [ "$(git rev-parse HEAD)" != "${{ github.sha }}" ]; then
+            git fetch --depth=1 origin "${{ github.sha }}" && git checkout "${{ github.sha }}"
+          fi
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
