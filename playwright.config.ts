@@ -27,7 +27,7 @@ function findCachedChromiumExecutable(): string | undefined {
 }
 
 const cachedExecutable = findCachedChromiumExecutable();
-const port = Number(process.env.PLAYWRIGHT_PORT || 4173);
+const port = Number(process.env.PLAYWRIGHT_PORT || 4179);
 const basePath = process.env.VITE_BASE_PATH || '/';
 const normalizedBasePath = basePath.endsWith('/') ? basePath : `${basePath}/`;
 const baseURL = `http://127.0.0.1:${port}${normalizedBasePath}`;

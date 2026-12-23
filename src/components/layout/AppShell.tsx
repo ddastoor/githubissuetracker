@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   CircleDot,
@@ -7,6 +7,7 @@ import {
   LogOut,
   Plus,
   Settings,
+  WifiOff,
 } from 'lucide-react';
 import { getVersionInfo } from '../../config/version';
 import { useAuth } from '../../context/AuthContext';
@@ -18,6 +19,20 @@ export function AppShell() {
   const { settings } = useSettings();
   const location = useLocation();
   const versionInfo = getVersionInfo();
+  const [isOffline, setIsOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false,
+  );
+
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => setIsOffline(false);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
 
   const activeRepo = useMemo(() => {
     const match = /^\/repos\/([^/]+)\/([^/]+)/.exec(location.pathname);
@@ -156,6 +171,17 @@ export function AppShell() {
             </span>
           </div>
         </header>
+
+        {isOffline && (
+          <div
+            role="status"
+            data-testid="offline-banner"
+            className="flex items-center justify-center gap-2 border-b border-[var(--warning-border)] bg-[var(--warning-soft)] px-3 py-1.5 text-xs font-medium text-[var(--warning)]"
+          >
+            <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>You are offline — showing cached data where available; drafts save locally.</span>
+          </div>
+        )}
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-4 pb-24 sm:px-6 lg:py-6 lg:pb-8">
           <Outlet />

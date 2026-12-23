@@ -1,4 +1,5 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GitHubProvider } from './context/GitHubContext';
@@ -63,15 +64,17 @@ function AuthenticatedRoutes() {
 
 export function App() {
   return (
-    <SettingsProvider>
-      <AuthProvider>
-        <GitHubProvider>
-          <HashRouter>
-            <AuthenticatedRoutes />
-          </HashRouter>
-        </GitHubProvider>
-      </AuthProvider>
-    </SettingsProvider>
+    <ErrorBoundary>
+      <SettingsProvider>
+        <AuthProvider>
+          <GitHubProvider>
+            <HashRouter>
+              <AuthenticatedRoutes />
+            </HashRouter>
+          </GitHubProvider>
+        </AuthProvider>
+      </SettingsProvider>
+    </ErrorBoundary>
   );
 }
 
