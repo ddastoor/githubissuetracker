@@ -275,7 +275,7 @@ export function AttachmentPicker({
                           type="button"
                           onClick={() => onRetryItem(item.id)}
                           data-testid={`${testIdPrefix}-retry-${item.name}`}
-                          className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-[var(--accent-primary)] hover:underline"
+                          className="inline-flex items-center gap-1 text-[0.7rem] font-medium text-[var(--accent-soft-text)] hover:underline"
                         >
                           <RefreshCw className="h-3 w-3" aria-hidden="true" />
                           Retry upload

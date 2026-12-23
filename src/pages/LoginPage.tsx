@@ -214,7 +214,7 @@ export function LoginPage() {
                       href="https://github.com/settings/personal-access-tokens/new"
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-[var(--accent-primary)] underline"
+                      className="inline-flex items-center gap-1 font-medium text-[var(--accent-soft-text)] underline"
                     >
                       GitHub Fine-Grained PAT settings
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />

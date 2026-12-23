@@ -749,7 +749,7 @@ export function IssueDetailPage() {
                                     setEditingCommentId(comment.id);
                                     setEditCommentBody(comment.body);
                                   }}
-                                  className="rounded-md px-2 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-surface)]"
+                                  className="rounded-md px-2 py-1 text-xs font-medium text-[var(--accent-soft-text)] hover:bg-[var(--bg-surface)]"
                                 >
                                   Edit
                                 </button>
@@ -856,7 +856,7 @@ export function IssueDetailPage() {
                         type="button"
                         data-testid="manage-labels-toggle"
                         onClick={() => setEditingLabels((v) => !v)}
-                        className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                        className="text-xs font-medium text-[var(--accent-soft-text)] hover:underline"
                       >
                         {editingLabels ? 'Done' : 'Manage'}
                       </button>
@@ -908,7 +908,7 @@ export function IssueDetailPage() {
                         type="button"
                         data-testid="manage-assignees-toggle"
                         onClick={() => setEditingAssignees((v) => !v)}
-                        className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                        className="text-xs font-medium text-[var(--accent-soft-text)] hover:underline"
                       >
                         {editingAssignees ? 'Done' : 'Manage'}
                       </button>

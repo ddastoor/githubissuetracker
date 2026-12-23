@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, STORAGE_KEYS } from '../../src/config/constants';
 import {
   addRepoToRecent,
@@ -6,7 +6,9 @@ import {
   clearStoredSettings,
   loadSettings,
   normalizeSettings,
+  resolveTheme,
   saveSettings,
+  subscribeSystemTheme,
   toggleRepoInFavourites,
 } from '../../src/services/settingsService';
 
@@ -86,5 +88,29 @@ describe('settingsService', () => {
     expect(recent).toEqual(['owner/four', 'owner/three', 'owner/two']);
     recent = addRepoToRecent(recent, 'owner/two', 3);
     expect(recent).toEqual(['owner/two', 'owner/four', 'owner/three']);
+  });
+
+  it('resolves system theme and subscribes to prefers-color-scheme changes', () => {
+    let changeHandler: ((ev: MediaQueryListEvent) => void) | null = null;
+    const removeSpy = vi.fn();
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      value: vi.fn().mockReturnValue({
+        matches: true,
+        addEventListener: (_event: string, fn: (ev: MediaQueryListEvent) => void) => {
+          changeHandler = fn;
+        },
+        removeEventListener: removeSpy,
+      }),
+    });
+
+    expect(resolveTheme('system')).toBe('dark');
+    const observed: string[] = [];
+    const unsub = subscribeSystemTheme((next) => observed.push(next));
+    expect(changeHandler).not.toBeNull();
+    changeHandler!({ matches: false } as MediaQueryListEvent);
+    expect(observed).toEqual(['light']);
+    unsub();
+    expect(removeSpy).toHaveBeenCalledTimes(1);
   });
 });

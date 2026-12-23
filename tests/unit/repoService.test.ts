@@ -100,5 +100,7 @@ describe('repoService', () => {
     expect(formatRelativeDate(new Date(Date.now() - 20_000).toISOString())).toBe('just now');
     expect(formatRelativeDate(new Date(Date.now() - 5 * 60_000).toISOString())).toBe('5m ago');
     expect(formatRelativeDate(new Date(Date.now() - 3 * 3600_000).toISOString())).toBe('3h ago');
+    expect(formatRelativeDate(new Date(Date.now() - 4 * 86400_000).toISOString())).toBe('4d ago');
+    expect(formatRelativeDate('2025-01-15T10:00:00Z')).toMatch(/2025/);
   });
 });

@@ -4,6 +4,7 @@ import {
   createDraftId,
   deleteDraft,
   getDraft,
+  getDraftCount,
   listDrafts,
   saveDraft,
   type IssueDraft,
@@ -92,5 +93,6 @@ describe('draftService (IndexedDB)', () => {
     const res = await listDrafts();
     expect(res.drafts.map((d) => d.title)).toEqual(['Good draft']);
     expect(res.corruptedCount).toBe(1);
+    expect(await getDraftCount()).toBe(1);
   });
 });

@@ -7,8 +7,8 @@
   --bg-subtle: #f1f5f9;
   --bg-hover: #e2e8f0;
   --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-secondary: #334155;
+  --text-muted: #4b5563;
   --border-default: #cbd5e1;
   --border-subtle: #e2e8f0;
   --accent-primary: #1d4ed8;
@@ -17,6 +17,7 @@
   --accent-soft-text: #1d4ed8;
   --accent-contrast: #ffffff;
   --danger: #b91c1c;
+  --danger-solid: #b91c1c;
   --danger-soft: #fef2f2;
   --danger-border: #fecaca;
   --success: #15803d;
@@ -41,15 +42,16 @@ html[data-theme="dark"] {
   --bg-hover: #334155;
   --text-primary: #f8fafc;
   --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-muted: #a8b6c8;
   --border-default: #334155;
   --border-subtle: #1e293b;
-  --accent-primary: #3b82f6;
-  --accent-primary-hover: #60a5fa;
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
   --accent-soft: #172554;
   --accent-soft-text: #93c5fd;
   --accent-contrast: #ffffff;
   --danger: #f87171;
+  --danger-solid: #b91c1c;
   --danger-soft: #450a0a;
   --danger-border: #7f1d1d;
   --success: #4ade80;
@@ -165,7 +167,7 @@ body {
 .markdown-body li { margin-bottom: 0.25rem; }
 
 .markdown-body a {
-  color: var(--accent-primary);
+  color: var(--accent-soft-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

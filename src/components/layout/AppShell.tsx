@@ -222,7 +222,7 @@ export function AppShell() {
               key={item.label}
               to={item.to}
               className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-[0.6875rem] font-medium ${
-                active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+                active ? 'text-[var(--accent-soft-text)]' : 'text-[var(--text-secondary)]'
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />

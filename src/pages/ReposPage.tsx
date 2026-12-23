@@ -293,7 +293,7 @@ export function ReposPage() {
                     type="button"
                     onClick={() => setDefaultRepo(isDefault ? null : repo.full_name)}
                     aria-pressed={isDefault}
-                    aria-label={isDefault ? `Unset ${repo.full_name} as default repository` : `Set ${repo.full_name} as default repository`}
+                    aria-label={isDefault ? `Default repository: ${repo.full_name} (click to unset)` : `Set default repository: ${repo.full_name}`}
                     data-testid={`default-repo-${repo.full_name}`}
                     className={`touch-btn inline-flex items-center gap-1 rounded-xl border px-2.5 text-xs font-medium ${
                       isDefault

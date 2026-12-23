@@ -194,7 +194,7 @@ export function DraftsPage() {
                           type="button"
                           data-testid={`confirm-delete-draft-${draft.id}`}
                           onClick={() => void handleConfirmDelete(draft.id)}
-                          className="touch-btn rounded-xl bg-[var(--danger)] px-3 text-xs font-semibold text-white"
+                          className="touch-btn rounded-xl bg-[var(--danger-solid)] px-3 text-xs font-semibold text-white"
                         >
                           Confirm delete
                         </button>

@@ -535,7 +535,7 @@ function RepoIssuesView({
                 <button
                   type="button"
                   onClick={clearFilters}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent-soft-text)] hover:underline"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
                   Clear all filters

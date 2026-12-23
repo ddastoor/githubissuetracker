@@ -184,4 +184,45 @@ describe('attachmentUploader', () => {
       }),
     ).rejects.toThrow(/Contents: Read and write/i);
   });
+
+  it('handles brand-new empty repositories (409) by initializing README via Contents API', async () => {
+    let initializedReadme = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method || 'GET';
+        if (url.endsWith('/git/ref/heads/issue-attachments')) {
+          return Promise.resolve(new Response(JSON.stringify({ message: 'Git Repository is empty.' }), { status: 409 }));
+        }
+        if (url.endsWith('/git/blobs')) {
+          return Promise.resolve(new Response(JSON.stringify({ message: 'Git Repository is empty.' }), { status: 409 }));
+        }
+        if (method === 'PUT' && url.endsWith('/contents/README.md')) {
+          initializedReadme = true;
+          return Promise.resolve(new Response(JSON.stringify({ content: { path: 'README.md', sha: 'r1' } }), { status: 201 }));
+        }
+        if (method === 'GET' && url.includes('/contents/attachments/')) {
+          return Promise.resolve(new Response('', { status: 404 }));
+        }
+        if (method === 'PUT' && url.includes('/contents/attachments/')) {
+          const path = new URL(url).pathname.split('/contents/')[1];
+          return Promise.resolve(new Response(JSON.stringify({ content: { path, sha: 'uploaded-sha' } }), { status: 201 }));
+        }
+        return Promise.resolve(new Response('', { status: 404 }));
+      }),
+    );
+
+    const client = new GitHubClient({ token: 'github_pat_unit_test' });
+    const result = await uploadAttachmentToGitHub(client, {
+      issueRepoFullName: 'dev/empty-repo',
+      config: { mode: 'orphan-branch', branchName: 'issue-attachments', centralRepo: '', compressImages: true },
+      blob: new Blob(['log line'], { type: 'text/plain' }),
+      name: 'debug.log',
+      sha256: 'fedcba9876543210',
+      isImage: false,
+    });
+    expect(initializedReadme).toBe(true);
+    expect(result.sha).toBe('uploaded-sha');
+  });
 });

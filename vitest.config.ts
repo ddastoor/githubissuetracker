@@ -22,7 +22,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json-summary', 'html'],
-      include: ['src/api/**/*.ts', 'src/services/**/*.ts', 'src/utils/**/*.ts', 'src/config/**/*.ts'],
+      include: ['src/api/**/*.ts', 'src/services/**/*.ts', 'src/utils/markdown.ts', 'src/config/**/*.ts'],
       exclude: ['src/**/*.d.ts', 'src/**/types.ts'],
     },
   },

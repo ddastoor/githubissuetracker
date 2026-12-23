@@ -861,7 +861,7 @@ export function IssueComposerPage() {
                   type="button"
                   data-testid="confirm-discard-draft-button"
                   onClick={() => void handleDiscardDraft()}
-                  className="touch-btn rounded-xl bg-[var(--danger)] px-3 text-xs font-semibold text-white"
+                  className="touch-btn rounded-xl bg-[var(--danger-solid)] px-3 text-xs font-semibold text-white"
                 >
                   Confirm discard
                 </button>

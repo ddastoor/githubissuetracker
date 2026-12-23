@@ -199,4 +199,68 @@ describe('GitHubClient requests and error handling', () => {
     const client = new GitHubClient({ token: 'github_pat_unit_test' });
     expect(await client.listOrgIssueTypes('acme')).toEqual([]);
   });
+
+  it('supports issue CRUD, comments, metadata endpoints, raw content blobs, and 409/403 errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method || 'GET';
+        if (url.endsWith('/issues/5') && method === 'GET') {
+          return Promise.resolve(new Response(JSON.stringify({ id: 5, number: 5, title: 'Issue 5', labels: [], assignees: [] }), { status: 200 }));
+        }
+        if (url.endsWith('/issues/5') && method === 'PATCH') {
+          return Promise.resolve(new Response(JSON.stringify({ id: 5, number: 5, title: 'Updated', state: 'closed', labels: [], assignees: [] }), { status: 200 }));
+        }
+        if (url.includes('/issues/5/comments') && method === 'GET') {
+          return Promise.resolve(new Response(JSON.stringify([{ id: 1, body: 'Hello' }]), { status: 200 }));
+        }
+        if (url.includes('/issues/5/comments') && method === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({ id: 2, body: 'New comment' }), { status: 201 }));
+        }
+        if (url.includes('/issues/comments/2') && method === 'PATCH') {
+          return Promise.resolve(new Response(JSON.stringify({ id: 2, body: 'Edited' }), { status: 200 }));
+        }
+        if (url.includes('/labels')) {
+          return Promise.resolve(new Response(JSON.stringify([{ id: 1, name: 'bug', color: 'ff0000' }]), { status: 200 }));
+        }
+        if (url.includes('/assignees')) {
+          return Promise.resolve(new Response(JSON.stringify([{ id: 1, login: 'dev' }]), { status: 200 }));
+        }
+        if (url.includes('/milestones')) {
+          return Promise.resolve(new Response(JSON.stringify([{ id: 1, number: 1, title: 'v1' }]), { status: 200 }));
+        }
+        if (url.includes('/orgs/acme/issue-types')) {
+          return Promise.resolve(new Response(JSON.stringify([{ id: 1, name: 'Bug', is_enabled: true }, { id: 2, name: 'Old', is_enabled: false }]), { status: 200 }));
+        }
+        if (url.includes('/contents/img.png')) {
+          return Promise.resolve(new Response('IMG', { status: 200, headers: { 'Content-Type': 'image/png' } }));
+        }
+        if (url.includes('/conflict')) {
+          return Promise.resolve(new Response(JSON.stringify({ message: 'Repository is empty' }), { status: 409 }));
+        }
+        if (url.includes('/forbidden')) {
+          return Promise.resolve(new Response(JSON.stringify({ message: 'Forbidden resource' }), { status: 403 }));
+        }
+        return Promise.resolve(new Response('', { status: 404 }));
+      }),
+    );
+
+    const client = new GitHubClient({ token: 'github_pat_unit_test' });
+    expect((await client.getIssue('dev', 'app', 5)).data.number).toBe(5);
+    expect((await client.updateIssue('dev', 'app', 5, { state: 'closed' })).data.state).toBe('closed');
+    expect((await client.listComments('dev', 'app', 5)).data).toHaveLength(1);
+    expect((await client.createComment('dev', 'app', 5, 'New comment')).data.id).toBe(2);
+    expect((await client.updateComment('dev', 'app', 2, 'Edited')).data.body).toBe('Edited');
+    expect((await client.listLabels('dev', 'app')).data[0].name).toBe('bug');
+    expect((await client.listAssignees('dev', 'app')).data[0].login).toBe('dev');
+    expect((await client.listMilestones('dev', 'app')).data[0].title).toBe('v1');
+    expect((await client.listOrgIssueTypes('acme')).map((t) => t.name)).toEqual(['Bug']);
+
+    const blob = await client.getRawContentBlob('dev', 'app', 'img.png', 'main');
+    expect(blob.size).toBe(3);
+
+    await expect(client.getRepository('dev', 'conflict')).rejects.toMatchObject({ code: 'conflict', status: 409 });
+    await expect(client.getRepository('dev', 'forbidden')).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+  });
 });

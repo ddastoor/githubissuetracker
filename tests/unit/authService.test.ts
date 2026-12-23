@@ -125,5 +125,11 @@ describe('authService', () => {
 
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     await expect(verifyGitHubToken(secret)).rejects.toMatchObject({ code: 'network' });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 403 })));
+    await expect(verifyGitHubToken(secret)).rejects.toMatchObject({ code: 'forbidden', status: 403 });
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 500 })));
+    await expect(verifyGitHubToken(secret)).rejects.toMatchObject({ code: 'network', status: 500 });
   });
 });

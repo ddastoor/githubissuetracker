@@ -72,7 +72,7 @@ export function QuickRepoSwitcher({
         type="button"
         onClick={() => setOpen(true)}
         data-testid={compact ? 'mobile-repo-switcher' : 'desktop-repo-switcher'}
-        aria-label="Switch repository"
+        aria-label={activeRepo ? `${activeRepo} — Switch repository` : 'Select repository'}
         className={`touch-btn flex min-w-0 items-center justify-between gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-left text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] ${
           compact ? 'max-w-[68vw]' : 'w-full'
         }`}
@@ -196,7 +196,7 @@ export function QuickRepoSwitcher({
                   setOpen(false);
                   navigate('/repos');
                 }}
-                className="font-medium text-[var(--accent-primary)] hover:underline"
+                className="font-medium text-[var(--accent-soft-text)] hover:underline"
               >
                 Manage all repositories
               </button>

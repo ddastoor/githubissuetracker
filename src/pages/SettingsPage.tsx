@@ -306,7 +306,7 @@ export function SettingsPage() {
             <span className="text-sm font-medium">
               Favourite repositories ({settings.favouriteRepos.length})
             </span>
-            <Link to="/repos" className="text-xs font-medium text-[var(--accent-primary)] hover:underline">
+            <Link to="/repos" className="text-xs font-medium text-[var(--accent-soft-text)] hover:underline">
               Browse repos
             </Link>
           </div>
@@ -534,7 +534,7 @@ export function SettingsPage() {
                 {draftCount} draft{draftCount === 1 ? '' : 's'}
               </div>
             </div>
-            <Link to="/drafts" className="font-medium text-[var(--accent-primary)] hover:underline">
+            <Link to="/drafts" className="font-medium text-[var(--accent-soft-text)] hover:underline">
               View drafts
             </Link>
           </div>
@@ -616,7 +616,7 @@ export function SettingsPage() {
                 type="button"
                 data-testid="clear-confirm-button"
                 onClick={() => void executeClear(pendingClear)}
-                className="touch-btn rounded-xl bg-[var(--danger)] px-4 text-xs font-semibold text-white"
+                className="touch-btn rounded-xl bg-[var(--danger-solid)] px-4 text-xs font-semibold text-white"
               >
                 {clearDescriptions[pendingClear].includesAuth
                   ? 'Clear everything & sign out'
@@ -652,7 +652,7 @@ export function SettingsPage() {
                 href="https://github.com/ddastoor/githubissuetracker"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[var(--accent-primary)] underline"
+                className="inline-flex items-center gap-1 text-[var(--accent-soft-text)] underline"
               >
                 ddastoor/githubissuetracker
                 <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
