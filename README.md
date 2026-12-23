@@ -1,23 +1,29 @@
 # GitHub Issue Tracker
 
-A fast, clean, mobile-friendly personal front end for **GitHub Issues** across personal and organization repositories, built as a static Single Page Application (SPA) for GitHub Pages.
+A fast, clean, mobile-first personal front end for **GitHub Issues** across personal and organization repositories, hosted as a zero-backend static Single Page Application (SPA) on GitHub Pages.
 
-## Key Features (Roadmap & Progress)
+- **Live Deployment**: https://ddastoor.github.io/githubissuetracker/
+- **Releases**: https://github.com/ddastoor/githubissuetracker/releases
 
-- **Static SPA on GitHub Pages**: Runs completely in the browser with zero custom backend.
-- **Direct GitHub REST API integration**: GitHub remains the single source of truth.
-- **Personal Access Token (PAT) Auth**: Supports fine-grained and classic PATs with session-only or persistent storage options.
-- **Multi-Repository Management**: Search, filter, favourites, recently used, and default repository across personal & org repos.
-- **Mobile-First Issue Capture**: Coding-agent-friendly built-in templates, repository `.github/ISSUE_TEMPLATE` discovery, Markdown editor/preview, and quick Android Chrome screenshot/camera attachment uploads via GitHub Contents API.
-- **Local Drafts (IndexedDB)**: Automatic multi-draft persistence (including pending image attachments) with duplicate-submit prevention.
-- **Appearance & Accessibility**: Light/Dark/System themes, four coherent global font sizes (`Small`, `Default`, `Large`, `Extra Large`), Comfortable/Compact density, and `axe-core` accessibility verification.
+## Key Features
 
-## Quick Start
+- **100% Static SPA on GitHub Pages**: Runs entirely in the browser and talks directly to the GitHub REST API (`api.github.com`) with no custom backend or server-side database.
+- **Personal Access Token (PAT) Authentication**: Supports fine-grained and classic PATs with guided minimum-permission setup, live validation, explicit `sessionStorage` vs `localStorage` persistence choice, expired/revoked token handling, and clean logout.
+- **Personal & Organization Repositories**: Paginated retrieval across owned, collaborator, and organization repositories with instant search, filters (`All`, `Favourites`, `Recent`, `Personal`, `Orgs`, `Private`), default repository, and 1-tap quick repo switching.
+- **Comprehensive Issue Management**:
+  - Open / Closed / All filtering, debounced title & direct `#number` search, label & assignee filters, created/updated sorting, pagination, and automatic pull-request exclusion.
+  - Sanitized GFM Markdown rendering (`marked` + strict `DOMPurify` whitelist) with authenticated private-repo image resolution.
+  - Quick mobile-first Issue Composer with coding-agent-friendly built-in templates (`Bug Report`, `Feature Request`, `Improvement`, `General Task`), automatic `.github/ISSUE_TEMPLATE` (`.md` & `.yml` Issue Forms) discovery, and organization issue types where supported.
+  - Inline issue editing with remote edit conflict detection (`updated_at` check), close/reopen, label/assignee/milestone management, and comment creation/editing.
+- **Image & File Attachments**: Android Chrome gallery & camera capture (`capture="environment"`), multi-file preview/removal, optional canvas compression (`>1.5 MB` / `>2048 px`), SHA-256 deduplication, and verified uploads via the official GitHub Contents API to a dedicated orphan branch (`issue-attachments`) or an optional single central attachments repository.
+- **Local Drafts (IndexedDB)**: Automatic 600ms debounced autosave and manual save for multiple drafts (preserving pending image blobs across refreshes/browser kills), duplicate-submission lock, and clear visual distinction from published GitHub issues.
+- **Themes, Global Font Scaling & Density**: Light / Dark / System themes (zero flicker pre-paint), four coherent `rem`-scaled font sizes (`Small` 14px, `Default` 16px, `Large` 18px, `Extra Large` 20px), Comfortable / Compact density, and WCAG 2.1 AA accessibility verified with `axe-core`.
+- **Installable PWA**: Web app manifest with `New Issue` / `Drafts` launcher shortcuts and an app-shell-only Service Worker that never caches auth tokens or GitHub API responses.
+
+## Local Development
 
 ```bash
-# Ensure user-space Node.js 22 LTS is on PATH
 export PATH="$HOME/.local/bin:$PATH"
-
 npm install
 npm run dev
 ```
@@ -28,19 +34,24 @@ npm run dev
 | :--- | :--- |
 | `npm run dev` | Start Vite development server |
 | `npm run build` | Type-check and build production bundle (`dist/`) |
-| `npm run preview` | Preview production bundle locally on `127.0.0.1:4173` |
-| `npm run typecheck` | Run strict TypeScript type checking |
+| `npm run preview` | Preview production bundle locally (`127.0.0.1:4173`) |
+| `npm run typecheck` | Run strict TypeScript project-reference check |
 | `npm run test` | Run Vitest unit tests |
-| `npm run test:coverage` | Run unit tests with V8 coverage report |
+| `npm run test:coverage` | Run Vitest unit tests with V8 coverage report |
 | `npm run test:integration` | Run mocked multi-module integration tests |
 | `npm run test:smoke` | Run headless Chromium browser smoke test |
-| `npm run test:e2e` | Run mocked Playwright end-to-end tests |
-| `npm run test:all` | Run typecheck, unit, integration, production build, and mocked E2E tests |
-| `npm run test:github` | Run explicitly opt-in live GitHub tests (requires `GITHUB_TEST_TOKEN` & `GITHUB_TEST_REPO`) |
-| `npm run verify:version` | Verify built `dist/version.json` matches `package.json` |
+| `npm run test:e2e` | Run all mocked Playwright E2E, 8-viewport responsive, and `axe-core` accessibility tests |
+| `npm run test:all` | Run typecheck, unit, integration, build, and mocked E2E tests |
+| `npm run test:github` | Run opt-in live GitHub E2E tests (requires `GITHUB_TEST_TOKEN` & `GITHUB_TEST_REPO`) |
+| `npm run verify:version` | Verify built `dist/version.json` and `dist/manifest.webmanifest` match `package.json` |
 | `npm run release` | Automated direct-to-`main` release & GitHub Release workflow |
 
 ## Documentation
 
+- [Architecture Overview](docs/architecture.md)
+- [Authentication & GitHub Permissions](docs/authentication.md)
+- [Testing Strategy & Commands](docs/testing.md)
 - [Headless Ubuntu Testing Setup](docs/headless-testing.md)
+- [GitHub Pages Deployment](docs/deployment.md)
 - [Release & Version Synchronization Process](docs/release-process.md)
+- [Known Limitations & Trade-Offs](docs/limitations.md)

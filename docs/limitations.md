@@ -1,0 +1,23 @@
+# Known Limitations & Honest Trade-Offs
+
+Because GitHub Issue Tracker is intentionally a **100% static Single Page Application hosted on GitHub Pages** with zero custom backend infrastructure, the following platform constraints apply:
+
+1. **Authentication Uses Personal Access Tokens (Not Browser OAuth)**:
+   - GitHub's OAuth token exchange (`github.com/login/oauth/access_token`) and OAuth Device Flow endpoints do not emit browser CORS headers, and OAuth client secrets cannot be placed in static frontend code.
+   - Fine-grained and classic PATs are used instead, with explicit `sessionStorage` vs `localStorage` choice. Client-side storage does not match server-side `HttpOnly` cookie isolation; use least-privilege expiring fine-grained PATs.
+2. **Attachment Uploads Use the GitHub Contents API (Not `uploads.github.com`)**:
+   - GitHub's browser drag-and-drop upload domain (`uploads.github.com/user-attachments/assets`) blocks browser CORS from third-party static SPAs.
+   - Instead, uploads go through the official GitHub Contents API (`PUT /repos/{owner}/{repo}/contents/{path}`) onto a dedicated **orphan branch** (`issue-attachments`, keeping `main` history clean) or an optional single **central attachments repository** configured in Settings.
+   - Requires `Contents: Read and write` permission on the target attachment repository. Files are capped at 10 MB each.
+   - Private-repository attachments render natively on `github.com` for authenticated users and are resolved inside this SPA via authenticated GitHub Contents API (`application/vnd.github.raw+json`) fetches; unauthenticated viewers cannot view private-repo attachments.
+3. **GitHub YAML Issue Forms (`.github/ISSUE_TEMPLATE/*.yml`)**:
+   - Discovered `.yml`/`.yaml` Issue Forms are parsed into clean, structured Markdown scaffolds with an explicit UI notice.
+   - GitHub's native server-side form input widgets and required-field validations are not replicated identically as locked native form fields.
+4. **Organization Issue Types**:
+   - Organization-level GitHub Issue Types (`GET /orgs/{org}/issue-types`) are fetched only for repositories owned by GitHub Organizations and silently omitted when unavailable or unauthorized (`403`/`404`).
+5. **Issues Only (Pull Requests Excluded by Design)**:
+   - GitHub's `/issues` endpoint returns both issues and pull requests; this app intentionally filters out pull requests (`!item.pull_request`) to stay focused on personal issue/backlog management.
+6. **GitHub API Rate Limits**:
+   - Authenticated PATs have a 5,000 requests/hour core API quota (and 30 requests/minute on `/search/issues`). Heavy searching or frequent manual refreshes can approach the search quota; searches are debounced (`300ms`) and live core quota status is displayed in Settings.
+7. **Browser Storage Limits & Private Browsing**:
+   - Local drafts and pending photo blobs are stored in IndexedDB (`github-issue-tracker-db`). If browser storage is restricted or full, the app degrades gracefully to in-memory storage with a visible warning rather than crashing.
