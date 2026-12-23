@@ -3,6 +3,7 @@ import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GitHubProvider } from './context/GitHubContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { IssueComposerPage } from './pages/IssueComposerPage';
 import { IssueDetailPage } from './pages/IssueDetailPage';
 import { IssuesPage } from './pages/IssuesPage';
 import { LoginPage } from './pages/LoginPage';
@@ -50,24 +51,8 @@ function AuthenticatedRoutes() {
         <Route path="/issues" element={<IssuesPage />} />
         <Route path="/repos/:owner/:repo/issues" element={<IssuesPage />} />
         <Route path="/repos/:owner/:repo/issues/:number" element={<IssueDetailPage />} />
-        <Route
-          path="/new"
-          element={
-            <WorkspacePlaceholderPage
-              title="New Issue"
-              description="Quickly capture a new GitHub Issue."
-            />
-          }
-        />
-        <Route
-          path="/repos/:owner/:repo/new"
-          element={
-            <WorkspacePlaceholderPage
-              title="New Issue"
-              description="Quickly capture a new GitHub Issue in this repository."
-            />
-          }
-        />
+        <Route path="/new" element={<IssueComposerPage />} />
+        <Route path="/repos/:owner/:repo/new" element={<IssueComposerPage />} />
         <Route
           path="/drafts"
           element={

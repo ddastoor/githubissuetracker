@@ -1,25 +1,47 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Calendar,
+  Check,
   CheckCircle2,
   CircleDot,
+  Edit3,
   ExternalLink,
   MessageSquare,
   Milestone,
+  RotateCcw,
+  Send,
   Tag,
   User as UserIcon,
+  X,
 } from 'lucide-react';
-import type { GitHubComment, GitHubIssue, SyncStatus } from '../api/types';
+import type {
+  GitHubComment,
+  GitHubIssue,
+  GitHubIssueType,
+  GitHubLabel,
+  GitHubMilestone,
+  GitHubUser,
+  SyncStatus,
+} from '../api/types';
+import { MarkdownEditor } from '../components/common/MarkdownEditor';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { SyncStatusBadge } from '../components/common/SyncStatusBadge';
 import { LabelPill } from '../components/issues/LabelPill';
+import { useAuth } from '../context/AuthContext';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
-import { formatFullDateTime } from '../services/issueService';
+import {
+  buildRepoMetaCacheKey,
+  canEditComment,
+  formatFullDateTime,
+} from '../services/issueService';
 import { formatRelativeDate } from '../services/repoService';
+import { clearAllCache, getCached, setCached } from '../services/storage/cacheService';
+import type { CachedRepoMetadata } from './IssuesPage';
 
 export function IssueDetailPage() {
   const { owner = '', repo = '', number = '' } = useParams<{
@@ -30,8 +52,10 @@ export function IssueDetailPage() {
   const issueNumber = Number(number);
   const fullName = `${owner}/${repo}`;
 
-  const { client } = useGitHub();
+  const { session } = useAuth();
+  const { client, findRepository } = useGitHub();
   const { recordRecentRepo } = useSettings();
+  const repoObj = findRepository(fullName);
 
   const [issue, setIssue] = useState<GitHubIssue | null>(null);
   const [comments, setComments] = useState<GitHubComment[]>([]);
@@ -40,6 +64,35 @@ export function IssueDetailPage() {
     lastSyncedAt: null,
     error: null,
   });
+
+  // Repo metadata for inline management
+  const [availableLabels, setAvailableLabels] = useState<GitHubLabel[]>([]);
+  const [availableAssignees, setAvailableAssignees] = useState<GitHubUser[]>([]);
+  const [availableMilestones, setAvailableMilestones] = useState<GitHubMilestone[]>([]);
+  const [availableTypes, setAvailableTypes] = useState<GitHubIssueType[]>([]);
+
+  // Issue editing state + conflict detection
+  const [editingIssue, setEditingIssue] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editBody, setEditBody] = useState('');
+  const [editOpenedUpdatedAt, setEditOpenedUpdatedAt] = useState<string | null>(null);
+  const [conflictIssue, setConflictIssue] = useState<GitHubIssue | null>(null);
+  const [savingIssue, setSavingIssue] = useState(false);
+
+  // State change / metadata mutation state
+  const [mutatingState, setMutatingState] = useState(false);
+  const [mutatingMeta, setMutatingMeta] = useState(false);
+  const [editingLabels, setEditingLabels] = useState(false);
+  const [editingAssignees, setEditingAssignees] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Comment composer & comment inline editing
+  const [newCommentBody, setNewCommentBody] = useState('');
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const commentLockRef = useRef(false);
+  const [editingCommentId, setEditingCommentId] = useState<number | null>(null);
+  const [editCommentBody, setEditCommentBody] = useState('');
+  const [savingComment, setSavingComment] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -87,6 +140,237 @@ export function IssueDetailPage() {
     return () => abortRef.current?.abort();
   }, [loadIssueAndComments]);
 
+  // Load repo metadata (labels, assignees, milestones, org issue types)
+  useEffect(() => {
+    if (!client || !owner || !repo) return;
+    const controller = new AbortController();
+    const metaKey = buildRepoMetaCacheKey(owner, repo);
+
+    void (async () => {
+      const cached = await getCached<CachedRepoMetadata>(metaKey);
+      if (!controller.signal.aborted && cached?.data) {
+        setAvailableLabels(cached.data.labels || []);
+        setAvailableAssignees(cached.data.assignees || []);
+        setAvailableMilestones(cached.data.milestones || []);
+      }
+
+      try {
+        const [labelsRes, assigneesRes, milestonesRes] = await Promise.all([
+          client.listLabels(owner, repo, controller.signal),
+          client.listAssignees(owner, repo, controller.signal),
+          client.listMilestones(owner, repo, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+        setAvailableLabels(labelsRes.data);
+        setAvailableAssignees(assigneesRes.data);
+        setAvailableMilestones(milestonesRes.data);
+        await setCached<CachedRepoMetadata>(metaKey, {
+          labels: labelsRes.data,
+          assignees: assigneesRes.data,
+          milestones: milestonesRes.data,
+        });
+      } catch {
+        // Non-fatal
+      }
+
+      if (repoObj?.owner.type === 'Organization') {
+        try {
+          const types = await client.listOrgIssueTypes(owner, controller.signal);
+          if (!controller.signal.aborted) setAvailableTypes(types);
+        } catch {
+          if (!controller.signal.aborted) setAvailableTypes([]);
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [client, owner, repo, repoObj?.owner.type]);
+
+  function startEditingIssue() {
+    if (!issue) return;
+    setActionError(null);
+    setConflictIssue(null);
+    setEditTitle(issue.title);
+    setEditBody(issue.body ?? '');
+    setEditOpenedUpdatedAt(issue.updated_at);
+    setEditingIssue(true);
+  }
+
+  async function saveIssueEdit(forceOverwrite = false) {
+    if (!client || !issue) return;
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) {
+      setActionError('Issue title cannot be empty.');
+      return;
+    }
+
+    setActionError(null);
+    setSavingIssue(true);
+
+    try {
+      // Check for remote edits before saving unless user explicitly chose Overwrite (§12 & §21)
+      if (!forceOverwrite && editOpenedUpdatedAt) {
+        const latest = await client.getIssue(owner, repo, issue.number);
+        if (latest.data.updated_at !== editOpenedUpdatedAt) {
+          setConflictIssue(latest.data);
+          setSavingIssue(false);
+          return;
+        }
+      }
+
+      const updated = await client.updateIssue(owner, repo, issue.number, {
+        title: cleanTitle,
+        body: editBody,
+      });
+      setIssue(updated.data);
+      setEditingIssue(false);
+      setConflictIssue(null);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to save issue changes.');
+    } finally {
+      setSavingIssue(false);
+    }
+  }
+
+  async function handleToggleIssueState(stateReason?: 'completed' | 'not_planned' | 'reopened') {
+    if (!client || !issue) return;
+    setActionError(null);
+    setMutatingState(true);
+    try {
+      const nextState = issue.state === 'open' ? 'closed' : 'open';
+      const updated = await client.updateIssue(owner, repo, issue.number, {
+        state: nextState,
+        state_reason:
+          stateReason ?? (nextState === 'closed' ? 'completed' : 'reopened'),
+      });
+      setIssue(updated.data);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update issue status.');
+    } finally {
+      setMutatingState(false);
+    }
+  }
+
+  async function handleToggleLabel(labelName: string) {
+    if (!client || !issue) return;
+    setActionError(null);
+    setMutatingMeta(true);
+    try {
+      const current = issue.labels.map((l) => l.name);
+      const next = current.includes(labelName)
+        ? current.filter((l) => l !== labelName)
+        : [...current, labelName];
+      const updated = await client.updateIssue(owner, repo, issue.number, { labels: next });
+      setIssue(updated.data);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update labels.');
+    } finally {
+      setMutatingMeta(false);
+    }
+  }
+
+  async function handleToggleAssignee(login: string) {
+    if (!client || !issue) return;
+    setActionError(null);
+    setMutatingMeta(true);
+    try {
+      const current = issue.assignees.map((a) => a.login);
+      const next = current.includes(login)
+        ? current.filter((a) => a !== login)
+        : [...current, login];
+      const updated = await client.updateIssue(owner, repo, issue.number, { assignees: next });
+      setIssue(updated.data);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update assignees.');
+    } finally {
+      setMutatingMeta(false);
+    }
+  }
+
+  async function handleMilestoneChange(milestoneNumber: number | null) {
+    if (!client || !issue) return;
+    setActionError(null);
+    setMutatingMeta(true);
+    try {
+      const updated = await client.updateIssue(owner, repo, issue.number, {
+        milestone: milestoneNumber,
+      });
+      setIssue(updated.data);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update milestone.');
+    } finally {
+      setMutatingMeta(false);
+    }
+  }
+
+  async function handleIssueTypeChange(typeName: string) {
+    if (!client || !issue) return;
+    setActionError(null);
+    setMutatingMeta(true);
+    try {
+      const updated = await client.updateIssue(owner, repo, issue.number, {
+        type: typeName || null,
+      });
+      setIssue(updated.data);
+      await clearAllCache();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update issue type.');
+    } finally {
+      setMutatingMeta(false);
+    }
+  }
+
+  async function handleAddComment(event: FormEvent) {
+    event.preventDefault();
+    if (commentLockRef.current || !client || !issue) return;
+    const trimmed = newCommentBody.trim();
+    if (!trimmed) {
+      setActionError('Please enter a comment before posting.');
+      return;
+    }
+
+    setActionError(null);
+    commentLockRef.current = true;
+    setSubmittingComment(true);
+    try {
+      const created = await client.createComment(owner, repo, issue.number, trimmed);
+      setComments((prev) => [...prev, created.data]);
+      setNewCommentBody('');
+      setIssue((prev) => (prev ? { ...prev, comments: prev.comments + 1 } : prev));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to post comment.');
+    } finally {
+      commentLockRef.current = false;
+      setSubmittingComment(false);
+    }
+  }
+
+  async function handleSaveCommentEdit(commentId: number) {
+    if (!client) return;
+    const trimmed = editCommentBody.trim();
+    if (!trimmed) {
+      setActionError('Comment text cannot be empty.');
+      return;
+    }
+    setActionError(null);
+    setSavingComment(true);
+    try {
+      const updated = await client.updateComment(owner, repo, commentId, trimmed);
+      setComments((prev) => prev.map((c) => (c.id === commentId ? updated.data : c)));
+      setEditingCommentId(null);
+      setEditCommentBody('');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Unable to update comment.');
+    } finally {
+      setSavingComment(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -100,7 +384,7 @@ export function IssueDetailPage() {
         <SyncStatusBadge sync={sync} onRefresh={() => void loadIssueAndComments()} />
       </div>
 
-      {sync.error && (
+      {(sync.error || actionError) && (
         <div
           role="alert"
           data-testid="issue-detail-error"
@@ -108,15 +392,17 @@ export function IssueDetailPage() {
         >
           <div className="flex items-start gap-2 min-w-0">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{sync.error}</span>
+            <span className="min-w-0 break-words">{actionError || sync.error}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadIssueAndComments()}
-            className="shrink-0 rounded-lg border border-[var(--danger-border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--danger)]"
-          >
-            Retry
-          </button>
+          {sync.error && (
+            <button
+              type="button"
+              onClick={() => void loadIssueAndComments()}
+              className="shrink-0 rounded-lg border border-[var(--danger-border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--danger)]"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -129,7 +415,7 @@ export function IssueDetailPage() {
 
       {issue && (
         <>
-          {/* Issue Title & Status Header */}
+          {/* Issue Title & Action Header */}
           <header className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -143,16 +429,54 @@ export function IssueDetailPage() {
                   </span>
                 </h1>
               </div>
-              <a
-                href={issue.html_url}
-                target="_blank"
-                rel="noreferrer"
-                data-testid="issue-github-link"
-                className="touch-btn inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-              >
-                <span>Open on GitHub</span>
-                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              </a>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!editingIssue && (
+                  <button
+                    type="button"
+                    data-testid="edit-issue-button"
+                    onClick={startEditingIssue}
+                    className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Edit</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={mutatingState}
+                  data-testid="toggle-issue-state-button"
+                  onClick={() => void handleToggleIssueState()}
+                  className={`touch-btn inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-medium disabled:opacity-60 ${
+                    issue.state === 'open'
+                      ? 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--closed-purple)] hover:bg-[var(--bg-subtle)]'
+                      : 'border-[var(--success-border)] bg-[var(--success-soft)] text-[var(--open-green)] hover:opacity-90'
+                  }`}
+                >
+                  {issue.state === 'open' ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{mutatingState ? 'Closing…' : 'Close issue'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{mutatingState ? 'Reopening…' : 'Reopen issue'}</span>
+                    </>
+                  )}
+                </button>
+
+                <a
+                  href={issue.html_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-testid="issue-github-link"
+                  className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  <span>GitHub</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
@@ -200,21 +524,118 @@ export function IssueDetailPage() {
           {/* Body + Metadata Grid */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="space-y-4 lg:col-span-2 min-w-0">
-              {/* Issue Description */}
-              <article
-                data-testid="issue-detail-body"
-                className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]"
-              >
-                <MarkdownRenderer content={issue.body} />
-              </article>
+              {/* Issue Description OR Inline Edit Form */}
+              {editingIssue ? (
+                <section
+                  data-testid="edit-issue-form"
+                  className="density-card rounded-2xl border border-[var(--accent-primary)] bg-[var(--bg-surface)] space-y-4"
+                >
+                  {conflictIssue && (
+                    <div
+                      role="alert"
+                      data-testid="edit-conflict-banner"
+                      className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)] space-y-2"
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          <strong>Edit conflict detected:</strong> This issue was updated elsewhere
+                          on GitHub ({formatFullDateTime(conflictIssue.updated_at)}). Reload the
+                          latest version or overwrite with your edits.
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          data-testid="conflict-reload-button"
+                          onClick={() => {
+                            setIssue(conflictIssue);
+                            setEditTitle(conflictIssue.title);
+                            setEditBody(conflictIssue.body ?? '');
+                            setEditOpenedUpdatedAt(conflictIssue.updated_at);
+                            setConflictIssue(null);
+                          }}
+                          className="min-h-9 rounded-lg border border-[var(--warning-border)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)]"
+                        >
+                          Reload latest
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="conflict-overwrite-button"
+                          onClick={() => void saveIssueEdit(true)}
+                          className="min-h-9 rounded-lg bg-[var(--accent-primary)] px-3 text-xs font-semibold text-[var(--accent-contrast)]"
+                        >
+                          Overwrite anyway
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
-              {/* Comments */}
+                  <div>
+                    <label htmlFor="edit-issue-title" className="block text-sm font-medium">
+                      Title
+                    </label>
+                    <input
+                      id="edit-issue-title"
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      disabled={savingIssue}
+                      data-testid="edit-issue-title-input"
+                      className="touch-btn mt-1 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-sm"
+                    />
+                  </div>
+
+                  <MarkdownEditor
+                    id="edit-issue-body"
+                    label="Description"
+                    value={editBody}
+                    onChange={setEditBody}
+                    disabled={savingIssue}
+                    testIdPrefix="edit-issue-body"
+                  />
+
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={savingIssue}
+                      onClick={() => {
+                        setEditingIssue(false);
+                        setConflictIssue(null);
+                      }}
+                      className="touch-btn rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 text-sm font-medium"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingIssue}
+                      data-testid="save-issue-edit-button"
+                      onClick={() => void saveIssueEdit(false)}
+                      className="touch-btn inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                      {savingIssue ? 'Saving…' : 'Save changes'}
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <article
+                  data-testid="issue-detail-body"
+                  className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]"
+                >
+                  <MarkdownRenderer content={issue.body} />
+                </article>
+              )}
+
+              {/* Comments Section */}
               <section aria-label="Comments" className="space-y-3">
                 <h2 className="flex items-center gap-2 text-base font-semibold">
-                  <MessageSquare className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
-                  <span>
-                    Comments ({comments.length})
-                  </span>
+                  <MessageSquare
+                    className="h-4 w-4 text-[var(--text-secondary)]"
+                    aria-hidden="true"
+                  />
+                  <span>Comments ({comments.length})</span>
                 </h2>
 
                 {comments.length === 0 ? (
@@ -223,52 +644,152 @@ export function IssueDetailPage() {
                   </div>
                 ) : (
                   <ul data-testid="comment-list" className="space-y-3">
-                    {comments.map((comment) => (
-                      <li
-                        key={comment.id}
-                        data-testid={`comment-${comment.id}`}
-                        className="overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2 text-xs text-[var(--text-secondary)]">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <strong className="text-[var(--text-primary)]">
-                              @{comment.user?.login || 'unknown'}
-                            </strong>
-                            {comment.author_association && comment.author_association !== 'NONE' && (
-                              <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[0.68rem] uppercase">
-                                {comment.author_association}
-                              </span>
+                    {comments.map((comment) => {
+                      const editable = canEditComment(
+                        comment,
+                        session?.user.login,
+                        repoObj?.permissions,
+                      );
+                      const isEditingThis = editingCommentId === comment.id;
+
+                      return (
+                        <li
+                          key={comment.id}
+                          data-testid={`comment-${comment.id}`}
+                          className="overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <strong className="text-[var(--text-primary)]">
+                                @{comment.user?.login || 'unknown'}
+                              </strong>
+                              {comment.author_association &&
+                                comment.author_association !== 'NONE' && (
+                                  <span className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[0.68rem] uppercase">
+                                    {comment.author_association}
+                                  </span>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <time
+                                title={formatFullDateTime(comment.created_at)}
+                                dateTime={comment.created_at}
+                              >
+                                {formatRelativeDate(comment.created_at)}
+                                {comment.updated_at !== comment.created_at ? ' (edited)' : ''}
+                              </time>
+                              {editable && !isEditingThis && (
+                                <button
+                                  type="button"
+                                  data-testid={`edit-comment-${comment.id}`}
+                                  onClick={() => {
+                                    setEditingCommentId(comment.id);
+                                    setEditCommentBody(comment.body);
+                                  }}
+                                  className="rounded-md px-2 py-1 text-xs font-medium text-[var(--accent-primary)] hover:bg-[var(--bg-surface)]"
+                                >
+                                  Edit
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="density-card">
+                            {isEditingThis ? (
+                              <div className="space-y-3">
+                                <MarkdownEditor
+                                  id={`edit-comment-body-${comment.id}`}
+                                  label="Edit comment"
+                                  value={editCommentBody}
+                                  onChange={setEditCommentBody}
+                                  rows={4}
+                                  disabled={savingComment}
+                                  testIdPrefix={`edit-comment-${comment.id}`}
+                                />
+                                <div className="flex justify-end gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={savingComment}
+                                    onClick={() => setEditingCommentId(null)}
+                                    className="min-h-9 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={savingComment}
+                                    data-testid={`save-comment-${comment.id}`}
+                                    onClick={() => void handleSaveCommentEdit(comment.id)}
+                                    className="min-h-9 rounded-xl bg-[var(--accent-primary)] px-3 text-xs font-semibold text-[var(--accent-contrast)] disabled:opacity-60"
+                                  >
+                                    {savingComment ? 'Saving…' : 'Update comment'}
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <MarkdownRenderer
+                                content={comment.body}
+                                emptyFallback="Empty comment."
+                              />
                             )}
                           </div>
-                          <time
-                            title={formatFullDateTime(comment.created_at)}
-                            dateTime={comment.created_at}
-                          >
-                            {formatRelativeDate(comment.created_at)}
-                            {comment.updated_at !== comment.created_at ? ' (edited)' : ''}
-                          </time>
-                        </div>
-                        <div className="density-card">
-                          <MarkdownRenderer
-                            content={comment.body}
-                            emptyFallback="Empty comment."
-                          />
-                        </div>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
+
+                {/* Add Comment Composer */}
+                <form
+                  onSubmit={handleAddComment}
+                  className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-3"
+                >
+                  <MarkdownEditor
+                    id="new-comment-body"
+                    label="Add a comment"
+                    value={newCommentBody}
+                    onChange={setNewCommentBody}
+                    placeholder="Leave a comment in Markdown…"
+                    rows={4}
+                    disabled={submittingComment}
+                    testIdPrefix="new-comment"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={submittingComment}
+                      data-testid="post-comment-button"
+                      className="touch-btn inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-4 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
+                    >
+                      <Send className="h-4 w-4" aria-hidden="true" />
+                      {submittingComment ? 'Posting…' : 'Comment'}
+                    </button>
+                  </div>
+                </form>
               </section>
             </div>
 
-            {/* Metadata Panel */}
+            {/* Interactive Metadata Sidebar */}
             <aside className="space-y-3">
               <div className="density-card rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] space-y-4 text-sm">
+                {/* Labels Management */}
                 <div>
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                    <Tag className="h-3.5 w-3.5" aria-hidden="true" />
-                    Labels
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      <Tag className="h-3.5 w-3.5" aria-hidden="true" />
+                      Labels
+                    </h3>
+                    {availableLabels.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="manage-labels-toggle"
+                        onClick={() => setEditingLabels((v) => !v)}
+                        className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                      >
+                        {editingLabels ? 'Done' : 'Manage'}
+                      </button>
+                    )}
+                  </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {issue.labels.length > 0 ? (
                       issue.labels.map((label) => <LabelPill key={label.id} label={label} />)
@@ -276,13 +797,51 @@ export function IssueDetailPage() {
                       <span className="text-xs text-[var(--text-muted)]">None</span>
                     )}
                   </div>
+                  {editingLabels && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                      {availableLabels.map((label) => {
+                        const active = issue.labels.some((l) => l.name === label.name);
+                        return (
+                          <button
+                            key={label.id}
+                            type="button"
+                            disabled={mutatingMeta}
+                            aria-pressed={active}
+                            data-testid={`detail-label-toggle-${label.name}`}
+                            onClick={() => void handleToggleLabel(label.name)}
+                            className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
+                              active
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
+                                : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {active && <X className="h-3 w-3" aria-hidden="true" />}
+                            {label.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
+                {/* Assignees Management */}
                 <div className="border-t border-[var(--border-subtle)] pt-3">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                    <UserIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                    Assignees
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                      <UserIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      Assignees
+                    </h3>
+                    {availableAssignees.length > 0 && (
+                      <button
+                        type="button"
+                        data-testid="manage-assignees-toggle"
+                        onClick={() => setEditingAssignees((v) => !v)}
+                        className="text-xs font-medium text-[var(--accent-primary)] hover:underline"
+                      >
+                        {editingAssignees ? 'Done' : 'Manage'}
+                      </button>
+                    )}
+                  </div>
                   <div className="mt-2 space-y-1">
                     {issue.assignees.length > 0 ? (
                       issue.assignees.map((assignee) => (
@@ -294,21 +853,90 @@ export function IssueDetailPage() {
                       <span className="text-xs text-[var(--text-muted)]">Unassigned</span>
                     )}
                   </div>
+                  {editingAssignees && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2">
+                      {availableAssignees.map((user) => {
+                        const active = issue.assignees.some((a) => a.login === user.login);
+                        return (
+                          <button
+                            key={user.id}
+                            type="button"
+                            disabled={mutatingMeta}
+                            aria-pressed={active}
+                            data-testid={`detail-assignee-toggle-${user.login}`}
+                            onClick={() => void handleToggleAssignee(user.login)}
+                            className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2.5 text-xs font-medium ${
+                              active
+                                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--accent-soft-text)]'
+                                : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            @{user.login}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
+                {/* Milestone Management */}
                 <div className="border-t border-[var(--border-subtle)] pt-3">
-                  <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                  <label
+                    htmlFor="detail-milestone-select"
+                    className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]"
+                  >
                     <Milestone className="h-3.5 w-3.5" aria-hidden="true" />
                     Milestone
-                  </h3>
-                  <div className="mt-2 text-xs">
-                    {issue.milestone ? (
-                      <span className="font-medium">{issue.milestone.title}</span>
-                    ) : (
-                      <span className="text-[var(--text-muted)]">No milestone</span>
-                    )}
-                  </div>
+                  </label>
+                  <select
+                    id="detail-milestone-select"
+                    disabled={mutatingMeta}
+                    value={issue.milestone?.number ?? ''}
+                    onChange={(e) =>
+                      void handleMilestoneChange(e.target.value ? Number(e.target.value) : null)
+                    }
+                    data-testid="detail-milestone-select"
+                    className="touch-btn mt-2 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="">No milestone</option>
+                    {issue.milestone &&
+                      !availableMilestones.some((m) => m.number === issue.milestone?.number) && (
+                        <option value={issue.milestone.number}>{issue.milestone.title}</option>
+                      )}
+                    {availableMilestones.map((m) => (
+                      <option key={m.id} value={m.number}>
+                        {m.title}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+
+                {/* Org Issue Type Management (when supported) */}
+                {availableTypes.length > 0 && (
+                  <div className="border-t border-[var(--border-subtle)] pt-3">
+                    <label
+                      htmlFor="detail-type-select"
+                      className="block text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]"
+                    >
+                      Issue Type
+                    </label>
+                    <select
+                      id="detail-type-select"
+                      disabled={mutatingMeta}
+                      value={issue.type?.name ?? ''}
+                      onChange={(e) => void handleIssueTypeChange(e.target.value)}
+                      data-testid="detail-type-select"
+                      className="touch-btn mt-2 w-full rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
+                    >
+                      <option value="">None</option>
+                      {availableTypes.map((t) => (
+                        <option key={t.id} value={t.name}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <div className="border-t border-[var(--border-subtle)] pt-3">
                   <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">

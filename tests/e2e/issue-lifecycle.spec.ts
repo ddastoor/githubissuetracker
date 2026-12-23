@@ -1,0 +1,251 @@
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { fulfillGitHubJson, signInWithMockToken } from './helpers/mockGitHub';
+
+const screenshotDir = resolve(process.cwd(), 'test-results', 'screenshots');
+
+function toBase64(text: string): string {
+  return Buffer.from(text, 'utf-8').toString('base64');
+}
+
+test.describe('Full issue lifecycle (create, templates, edit + conflict, close/reopen, comments, metadata)', () => {
+  test('creates an issue with templates & preview, edits with conflict detection, closes/reopens, manages metadata, and creates/edits comments', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    const repoLabels = [
+      { id: 1, name: 'bug', color: 'd73a4a', description: 'Bug' },
+      { id: 2, name: 'enhancement', color: 'a2eeef', description: 'Feature' },
+    ];
+    const repoMilestones = [
+      { id: 10, number: 1, title: 'Sprint 1', description: null, state: 'open', open_issues: 1, closed_issues: 0, due_on: null, html_url: '' },
+    ];
+
+    let storedIssue: Record<string, unknown> | null = null;
+    let simulateRemoteConflictOnce = false;
+    const storedComments: Array<Record<string, unknown>> = [];
+    let nextCommentId = 700;
+
+    await page.route('https://api.github.com/**', async (route) => {
+      const req = route.request();
+      const method = req.method();
+      const url = new URL(req.url());
+
+      if (url.pathname === '/user') {
+        return fulfillGitHubJson(route, {
+          id: 1,
+          login: 'ddastoor',
+          name: 'Dev',
+          avatar_url: '',
+          html_url: 'https://github.com/ddastoor',
+        });
+      }
+      if (url.pathname === '/user/repos') {
+        return fulfillGitHubJson(route, [
+          {
+            id: 101,
+            name: 'githubissuetracker',
+            full_name: 'ddastoor/githubissuetracker',
+            private: false,
+            description: 'Personal GitHub Issues SPA',
+            html_url: 'https://github.com/ddastoor/githubissuetracker',
+            default_branch: 'main',
+            open_issues_count: 1,
+            updated_at: '2026-12-23T04:00:00Z',
+            pushed_at: '2026-12-23T04:00:00Z',
+            archived: false,
+            has_issues: true,
+            permissions: { admin: true, push: true, pull: true },
+            owner: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '', type: 'User' },
+          },
+        ]);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/labels') {
+        return fulfillGitHubJson(route, repoLabels);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/assignees') {
+        return fulfillGitHubJson(route, [
+          { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
+        ]);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/milestones') {
+        return fulfillGitHubJson(route, repoMilestones);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/contents/.github/ISSUE_TEMPLATE') {
+        return fulfillGitHubJson(route, [
+          { name: 'agent-task.yml', path: '.github/ISSUE_TEMPLATE/agent-task.yml', type: 'file', sha: 'abc', size: 120 },
+        ]);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/contents/.github/ISSUE_TEMPLATE/agent-task.yml') {
+        const yml = 'name: Agent Task Form\ndescription: Task form\nbody:\n  - type: textarea\n    attributes:\n      label: Instructions\n      placeholder: Describe the change\n';
+        return fulfillGitHubJson(route, {
+          name: 'agent-task.yml',
+          path: '.github/ISSUE_TEMPLATE/agent-task.yml',
+          type: 'file',
+          sha: 'abc',
+          size: yml.length,
+          content: toBase64(yml),
+        });
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issues' && method === 'POST') {
+        const payload = req.postDataJSON() as {
+          title: string;
+          body?: string;
+          labels?: string[];
+          assignees?: string[];
+          milestone?: number;
+        };
+        storedIssue = {
+          id: 9001,
+          number: 99,
+          title: payload.title,
+          body: payload.body ?? '',
+          state: 'open',
+          state_reason: null,
+          html_url: 'https://github.com/ddastoor/githubissuetracker/issues/99',
+          user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
+          labels: repoLabels.filter((l) => (payload.labels ?? []).includes(l.name)),
+          assignees: (payload.assignees ?? []).map((login) => ({ id: 1, login, avatar_url: '', html_url: '' })),
+          milestone: repoMilestones.find((m) => m.number === payload.milestone) ?? null,
+          comments: 0,
+          created_at: '2026-12-23T05:00:00Z',
+          updated_at: '2026-12-23T05:00:00Z',
+          closed_at: null,
+        };
+        return fulfillGitHubJson(route, storedIssue, { status: 201 });
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issues/99' && method === 'GET') {
+        if (simulateRemoteConflictOnce && storedIssue) {
+          simulateRemoteConflictOnce = false;
+          storedIssue = {
+            ...storedIssue,
+            updated_at: '2026-12-23T05:05:00Z',
+          };
+        }
+        return fulfillGitHubJson(route, storedIssue);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issues/99' && method === 'PATCH') {
+        const patch = req.postDataJSON() as Record<string, unknown>;
+        if (storedIssue) {
+          const nextLabels = Array.isArray(patch.labels)
+            ? repoLabels.filter((l) => (patch.labels as string[]).includes(l.name))
+            : storedIssue.labels;
+          const nextMilestone =
+            'milestone' in patch
+              ? repoMilestones.find((m) => m.number === patch.milestone) ?? null
+              : storedIssue.milestone;
+          storedIssue = {
+            ...storedIssue,
+            ...patch,
+            labels: nextLabels,
+            milestone: nextMilestone,
+            updated_at: '2026-12-23T05:10:00Z',
+          };
+        }
+        return fulfillGitHubJson(route, storedIssue);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issues/99/comments' && method === 'GET') {
+        return fulfillGitHubJson(route, storedComments);
+      }
+      if (url.pathname === '/repos/ddastoor/githubissuetracker/issues/99/comments' && method === 'POST') {
+        const { body } = req.postDataJSON() as { body: string };
+        const created = {
+          id: ++nextCommentId,
+          body,
+          html_url: `https://github.com/ddastoor/githubissuetracker/issues/99#issuecomment-${nextCommentId}`,
+          user: { id: 1, login: 'ddastoor', avatar_url: '', html_url: '' },
+          created_at: '2026-12-23T05:11:00Z',
+          updated_at: '2026-12-23T05:11:00Z',
+          author_association: 'OWNER',
+        };
+        storedComments.push(created);
+        return fulfillGitHubJson(route, created, { status: 201 });
+      }
+      if (url.pathname.startsWith('/repos/ddastoor/githubissuetracker/issues/comments/') && method === 'PATCH') {
+        const id = Number(url.pathname.split('/').pop());
+        const { body } = req.postDataJSON() as { body: string };
+        const idx = storedComments.findIndex((c) => c.id === id);
+        if (idx !== -1) {
+          storedComments[idx] = {
+            ...storedComments[idx],
+            body,
+            updated_at: '2026-12-23T05:12:00Z',
+          };
+          return fulfillGitHubJson(route, storedComments[idx]);
+        }
+      }
+      return fulfillGitHubJson(route, []);
+    });
+
+    await signInWithMockToken(page);
+    await page.getByRole('link', { name: /new issue in ddastoor\/githubissuetracker/i }).click();
+
+    // Verify blank title validation
+    await page.getByTestId('composer-submit-button').click();
+    await expect(page.getByTestId('composer-error')).toContainText(/non-empty issue title/i);
+
+    // Select discovered YAML Issue Form template & confirm honest notice
+    await expect(page.getByTestId('composer-template-select')).toContainText('Agent Task Form');
+    await page.getByTestId('composer-template-select').selectOption('repo-yml-agent-task.yml');
+    await expect(page.getByTestId('yaml-form-notice')).toBeVisible();
+
+    // Switch to built-in Bug Report template
+    await page.getByTestId('composer-template-select').selectOption('builtin-bug');
+    await page.getByTestId('composer-title-input').fill('Fix offline retry indicator');
+
+    // Expand metadata and choose label + assignee + milestone
+    await page.getByTestId('composer-metadata-toggle').click();
+    await page.getByTestId('composer-assignee-ddastoor').click();
+    await page.getByTestId('composer-milestone-select').selectOption('1');
+
+    mkdirSync(screenshotDir, { recursive: true });
+    await page.screenshot({ path: resolve(screenshotDir, 'issue-create.png'), fullPage: true });
+
+    // Switch to Markdown Preview and screenshot
+    await page.getByTestId('composer-body-preview-tab').click();
+    await expect(page.getByTestId('composer-body-preview')).toContainText('Acceptance Criteria');
+    await page.screenshot({ path: resolve(screenshotDir, 'markdown-preview.png'), fullPage: true });
+
+    // Submit issue
+    await page.getByTestId('composer-submit-button').click();
+    await expect(page).toHaveURL(/#\/repos\/ddastoor\/githubissuetracker\/issues\/99/);
+    await expect(page.getByTestId('issue-detail-title')).toContainText('Fix offline retry indicator');
+
+    // Edit issue + test remote edit conflict detection
+    await page.getByTestId('edit-issue-button').click();
+    await page.getByTestId('edit-issue-title-input').fill('Fix offline retry indicator cleanly');
+    simulateRemoteConflictOnce = true;
+    await page.getByTestId('save-issue-edit-button').click();
+    await expect(page.getByTestId('edit-conflict-banner')).toBeVisible();
+    await page.getByTestId('conflict-overwrite-button').click();
+    await expect(page.getByTestId('issue-detail-title')).toContainText('Fix offline retry indicator cleanly');
+
+    // Close and reopen issue
+    await page.getByTestId('toggle-issue-state-button').click();
+    await expect(page.getByTestId('issue-status-badge')).toContainText(/closed/i);
+    await page.getByTestId('toggle-issue-state-button').click();
+    await expect(page.getByTestId('issue-status-badge')).toContainText(/open/i);
+
+    // Manage label inline
+    await page.getByTestId('manage-labels-toggle').click();
+    await page.getByTestId('detail-label-toggle-enhancement').click();
+    await expect(page.getByTestId('detail-label-toggle-enhancement')).toHaveAttribute('aria-pressed', 'true');
+
+    // Add comment and then edit it
+    await page.getByTestId('new-comment-textarea').fill('Initial comment from mobile.');
+    await page.getByTestId('post-comment-button').click();
+    await expect(page.getByTestId('comment-701')).toContainText('Initial comment from mobile.');
+
+    await page.getByTestId('edit-comment-701').click();
+    await page.getByTestId('edit-comment-701-textarea').fill('Updated comment with **Markdown**.');
+    await page.getByTestId('save-comment-701').click();
+    await expect(page.getByTestId('comment-701')).toContainText('Updated comment with Markdown.');
+
+    expect(consoleErrors).toEqual([]);
+  });
+});
