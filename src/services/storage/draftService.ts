@@ -1,3 +1,4 @@
+import { STORAGE_KEYS } from '../../config/constants';
 import { readBlobAsArrayBuffer } from '../imageOptimizer';
 import { idbRequest, idbTransactionDone, openAppDb, STORE_DRAFTS } from './indexedDb';
 
@@ -48,6 +49,61 @@ export interface DraftListResult {
 }
 
 const memoryDrafts = new Map<string, IssueDraft>();
+const draftChangeListeners = new Set<() => void>();
+
+export function subscribeDraftChanges(listener: () => void): () => void {
+  draftChangeListeners.add(listener);
+  return () => {
+    draftChangeListeners.delete(listener);
+  };
+}
+
+function notifyDraftChanged(): void {
+  for (const listener of draftChangeListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors
+    }
+  }
+}
+
+export function readDeletedDraftTombstones(): Record<string, number> {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.DELETED_DRAFTS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveDeletedDraftTombstones(tombstones: Record<string, number>): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.DELETED_DRAFTS, JSON.stringify(tombstones));
+  } catch {
+    // Ignore storage limits
+  }
+}
+
+function recordDraftDeletion(id: string): void {
+  const current = readDeletedDraftTombstones();
+  current[id] = Date.now();
+  saveDeletedDraftTombstones(current);
+}
+
+function clearDraftDeletion(id: string): void {
+  const current = readDeletedDraftTombstones();
+  if (id in current) {
+    delete current[id];
+    saveDeletedDraftTombstones(current);
+  }
+}
 
 export function createDraftId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -200,12 +256,18 @@ export async function getDraft(id: string): Promise<IssueDraft | null> {
 
 export async function saveDraft(
   draft: IssueDraft,
+  opts: { preserveUpdatedAt?: boolean; silent?: boolean } = {},
 ): Promise<{ saved: boolean; warning: string | null }> {
-  const stamped: IssueDraft = { ...draft, updatedAt: Date.now() };
+  const stamped: IssueDraft = {
+    ...draft,
+    updatedAt: opts.preserveUpdatedAt ? draft.updatedAt : Date.now(),
+  };
+  clearDraftDeletion(stamped.id);
   memoryDrafts.set(stamped.id, stamped);
   try {
     const db = await openAppDb();
     if (!db) {
+      if (!opts.silent) notifyDraftChanged();
       return {
         saved: false,
         warning:
@@ -216,8 +278,10 @@ export async function saveDraft(
     const tx = db.transaction(STORE_DRAFTS, 'readwrite');
     tx.objectStore(STORE_DRAFTS).put(serialized);
     await idbTransactionDone(tx);
+    if (!opts.silent) notifyDraftChanged();
     return { saved: true, warning: null };
   } catch {
+    if (!opts.silent) notifyDraftChanged();
     return {
       saved: false,
       warning: 'Could not persist draft to IndexedDB (storage may be full or restricted).',
@@ -225,29 +289,77 @@ export async function saveDraft(
   }
 }
 
-export async function deleteDraft(id: string): Promise<void> {
+export async function deleteDraft(
+  id: string,
+  opts: { recordTombstone?: boolean; silent?: boolean } = {},
+): Promise<void> {
+  if (opts.recordTombstone !== false) {
+    recordDraftDeletion(id);
+  }
   memoryDrafts.delete(id);
   try {
     const db = await openAppDb();
-    if (!db) return;
+    if (!db) {
+      if (!opts.silent) notifyDraftChanged();
+      return;
+    }
     const tx = db.transaction(STORE_DRAFTS, 'readwrite');
     tx.objectStore(STORE_DRAFTS).delete(id);
     await idbTransactionDone(tx);
   } catch {
     // Ignore
   }
+  if (!opts.silent) notifyDraftChanged();
 }
 
-export async function clearAllDrafts(): Promise<void> {
+export async function clearAllDrafts(opts: { recordTombstones?: boolean } = {}): Promise<void> {
+  if (opts.recordTombstones) {
+    const existing = await listDrafts();
+    const tombstones = readDeletedDraftTombstones();
+    const now = Date.now();
+    for (const d of existing.drafts) {
+      tombstones[d.id] = now;
+    }
+    saveDeletedDraftTombstones(tombstones);
+  }
   memoryDrafts.clear();
   try {
     const db = await openAppDb();
-    if (!db) return;
+    if (!db) {
+      notifyDraftChanged();
+      return;
+    }
     const tx = db.transaction(STORE_DRAFTS, 'readwrite');
     tx.objectStore(STORE_DRAFTS).clear();
     await idbTransactionDone(tx);
   } catch {
     // Ignore
+  }
+  notifyDraftChanged();
+}
+
+export async function replaceDraftsFromSync(
+  mergedDrafts: IssueDraft[],
+  tombstones: Record<string, number>,
+): Promise<void> {
+  saveDeletedDraftTombstones(tombstones);
+  memoryDrafts.clear();
+  for (const draft of mergedDrafts) {
+    memoryDrafts.set(draft.id, draft);
+  }
+  try {
+    const db = await openAppDb();
+    if (!db) return;
+    const serializedAll = await Promise.all(mergedDrafts.map(serializeDraftForDb));
+    const tx = db.transaction(STORE_DRAFTS, 'readwrite');
+    const store = tx.objectStore(STORE_DRAFTS);
+    store.clear();
+    for (const item of serializedAll) {
+      store.put(item);
+    }
+    await idbTransactionDone(tx);
+  } catch {
+    // Keep memory state cleanly
   }
 }
 

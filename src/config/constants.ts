@@ -1,12 +1,42 @@
 export const GITHUB_API_BASE = 'https://api.github.com';
 export const GITHUB_API_VERSION = '2022-11-28';
 
+export const GOOGLE_OAUTH_SCOPES = [
+  'openid',
+  'email',
+  'profile',
+  'https://www.googleapis.com/auth/drive.appdata',
+].join(' ');
+export const GOOGLE_DRIVE_VAULT_FILENAME = 'githubissuetracker-vault-v1.json';
+export const GOOGLE_GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+
 export const STORAGE_KEYS = {
   AUTH_TOKEN: 'git_auth_token_v1',
   AUTH_PERSISTENCE: 'git_auth_persistence_v1',
   AUTH_USER: 'git_auth_user_v1',
+  AUTH_UPDATED_AT: 'git_auth_updated_at_v1',
   SETTINGS: 'git_settings_v1',
+  SETTINGS_UPDATED_AT: 'git_settings_updated_at_v1',
+  DELETED_DRAFTS: 'git_deleted_drafts_v1',
+  GOOGLE_CLIENT_ID_OVERRIDE: 'git_google_client_id_override_v1',
+  GOOGLE_PROFILE_HINT: 'git_google_profile_hint_v1',
 } as const;
+
+export function getConfiguredGoogleClientId(): string {
+  try {
+    if (typeof window !== 'undefined') {
+      const override = window.localStorage.getItem(STORAGE_KEYS.GOOGLE_CLIENT_ID_OVERRIDE)?.trim();
+      if (override) return override;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  const envId =
+    typeof import.meta !== 'undefined' && import.meta.env
+      ? (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
+      : '';
+  return envId;
+}
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';

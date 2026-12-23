@@ -101,9 +101,20 @@ export function loadSettings(): SettingsLoadResult {
   }
 }
 
-export function saveSettings(settings: UserSettings): string | null {
+export function readSettingsUpdatedAt(): number {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.SETTINGS_UPDATED_AT);
+    const num = raw ? Number(raw) : 0;
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveSettings(settings: UserSettings, updatedAt = Date.now()): string | null {
   try {
     window.localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(settings));
+    window.localStorage.setItem(STORAGE_KEYS.SETTINGS_UPDATED_AT, String(updatedAt));
     return null;
   } catch {
     return 'Unable to save settings to browser storage. Preferences may not persist after reload.';
@@ -113,6 +124,7 @@ export function saveSettings(settings: UserSettings): string | null {
 export function clearStoredSettings(): void {
   try {
     window.localStorage.removeItem(STORAGE_KEYS.SETTINGS);
+    window.localStorage.removeItem(STORAGE_KEYS.SETTINGS_UPDATED_AT);
   } catch {
     // Ignore when storage is blocked
   }

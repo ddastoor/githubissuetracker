@@ -64,10 +64,21 @@ function getStorage(persistence: AuthPersistence): Storage {
   return persistence === 'persistent' ? window.localStorage : window.sessionStorage;
 }
 
+export function readAuthUpdatedAt(): number {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.AUTH_UPDATED_AT);
+    const num = raw ? Number(raw) : 0;
+    return Number.isFinite(num) && num > 0 ? num : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export function saveStoredCredentials(
   token: string,
   persistence: AuthPersistence,
   user?: AuthenticatedUser,
+  updatedAt = Date.now(),
 ): string | null {
   try {
     const target = getStorage(persistence);
@@ -80,6 +91,7 @@ export function saveStoredCredentials(
     }
     try {
       window.localStorage.setItem(STORAGE_KEYS.AUTH_PERSISTENCE, persistence);
+      window.localStorage.setItem(STORAGE_KEYS.AUTH_UPDATED_AT, String(updatedAt));
     } catch {
       // Non-fatal if localStorage is blocked while sessionStorage works
     }
@@ -133,6 +145,11 @@ export function clearStoredCredentials(): void {
     } catch {
       // Ignore storage errors
     }
+  }
+  try {
+    window.localStorage.removeItem(STORAGE_KEYS.AUTH_UPDATED_AT);
+  } catch {
+    // Ignore storage errors
   }
 }
 
