@@ -63,9 +63,6 @@ jobs:
       - name: Typecheck & run unit tests
         run: npm run typecheck && npm run test
 
-      - name: Run Android Java unit tests
-        run: cd android && ./gradlew testDebugUnitTest --no-daemon
-
       - name: Decode release keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -85,6 +82,9 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: npm run android:build:release
+
+      - name: Run Android Java unit tests
+        run: cd android && ./gradlew testDebugUnitTest --no-daemon
 
       - name: Verify synchronized application version
         run: npm run verify:version
