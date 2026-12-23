@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { AuthPersistence } from '../config/constants';
+import { clearAllCache } from '../services/storage/cacheService';
 import {
   AuthError,
   clearStoredCredentials,
@@ -114,6 +115,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback((notice?: string) => {
     clearStoredCredentials();
+    void clearAllCache();
     setSession(null);
     setStorageWarning(null);
     setAuthNotice(notice ?? null);

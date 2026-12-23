@@ -1,8 +1,10 @@
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { GitHubProvider } from './context/GitHubContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { LoginPage } from './pages/LoginPage';
+import { ReposPage } from './pages/ReposPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { WorkspacePlaceholderPage } from './pages/WorkspacePlaceholderPage';
 
@@ -42,15 +44,7 @@ function AuthenticatedRoutes() {
       <Route path="/login" element={<DefaultLandingRedirect />} />
       <Route element={<AppShell />}>
         <Route path="/" element={<DefaultLandingRedirect />} />
-        <Route
-          path="/repos"
-          element={
-            <WorkspacePlaceholderPage
-              title="Repositories"
-              description="Select a GitHub repository to manage its issues."
-            />
-          }
-        />
+        <Route path="/repos" element={<ReposPage />} />
         <Route
           path="/issues"
           element={
@@ -116,9 +110,11 @@ export function App() {
   return (
     <SettingsProvider>
       <AuthProvider>
-        <HashRouter>
-          <AuthenticatedRoutes />
-        </HashRouter>
+        <GitHubProvider>
+          <HashRouter>
+            <AuthenticatedRoutes />
+          </HashRouter>
+        </GitHubProvider>
       </AuthProvider>
     </SettingsProvider>
   );

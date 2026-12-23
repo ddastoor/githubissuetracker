@@ -11,6 +11,7 @@ import {
 import { getVersionInfo } from '../../config/version';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
+import { QuickRepoSwitcher } from '../repos/QuickRepoSwitcher';
 
 export function AppShell() {
   const { session, logout } = useAuth();
@@ -69,7 +70,8 @@ export function AppShell() {
             </span>
           </div>
 
-          <div className="mt-4">
+          <div className="mt-4 space-y-2">
+            <QuickRepoSwitcher activeRepo={activeRepo} />
             <Link
               to={newIssueHref}
               className="touch-btn flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-primary)] px-3 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)]"
@@ -144,15 +146,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar */}
         <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 lg:hidden">
-          <Link
-            to="/repos"
-            className="touch-btn flex min-w-0 items-center gap-2 rounded-lg px-2 hover:bg-[var(--bg-subtle)]"
-          >
-            <FolderGit2 className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-            <span className="truncate text-sm font-semibold">
-              {activeRepo || 'Select repository'}
-            </span>
-          </Link>
+          <QuickRepoSwitcher activeRepo={activeRepo} compact />
           <div className="flex shrink-0 items-center gap-1.5">
             <span
               data-testid="mobile-version"

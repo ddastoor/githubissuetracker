@@ -41,6 +41,14 @@ test.describe('Authentication, themes, font sizes, and persistence', () => {
       });
     });
 
+    await page.route('https://api.github.com/user/repos*', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([]),
+      });
+    });
+
     mkdirSync(screenshotDir, { recursive: true });
 
     await page.goto('./');
@@ -56,7 +64,7 @@ test.describe('Authentication, themes, font sizes, and persistence', () => {
     await page.getByLabel(/remember on device/i).check();
     await page.getByTestId('login-submit-button').click();
 
-    await expect(page.getByRole('heading', { name: /repositories/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /^repositories$/i })).toBeVisible();
 
     // Navigate to Settings
     await page.getByRole('link', { name: /^settings$/i }).first().click();
