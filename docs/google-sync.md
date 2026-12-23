@@ -41,6 +41,26 @@ Follow these steps in [Google Cloud Console](https://console.cloud.google.com/):
      - Leave **Authorized redirect URIs** empty (GIS token flow uses JavaScript origins only).
    - Copy the generated **Client ID** (`xxxxx-yyyyy.apps.googleusercontent.com`). **Never** copy or store a Client Secret in frontend code.
 
+## Pushing Your Google Auth Platform App from Testing to Production
+
+Because GitHub Issue Tracker requests **only non-sensitive scopes** (`openid`, `email`, `profile`, and `https://www.googleapis.com/auth/drive.appdata`), pushing your Google Auth Platform app to **In production** requires **no security audit (CASA)** and **no sensitive-scope review**.
+
+1. **Configure Branding (Google Auth Platform → Branding)**:
+   - **App name**: `GitHub Issue Tracker`
+   - **User support email**: your Gmail address
+   - **Application home page**: `https://ddastoor.github.io/githubissuetracker/`
+   - **Application privacy policy link**: `https://ddastoor.github.io/githubissuetracker/privacy.html`
+   - **Authorized domains**: `github.io` (or your custom domain if configured on GitHub Pages)
+   - Click **Save**.
+2. **Verify Scopes (Google Auth Platform → Data Access)**:
+   - Confirm only `openid`, `email`, `profile`, and `https://www.googleapis.com/auth/drive.appdata` are listed under **Non-sensitive scopes**.
+3. **Publish App to Production (Google Auth Platform → Audience)**:
+   - Under **Publishing status**, click **Publish app** → **Confirm**.
+   - Your app immediately switches from **Testing** to **In production** (removing the Test Users restriction).
+4. **Optional — Remove the "Google hasn't verified this app" Warning (Brand Verification)**:
+   - Even in **In production**, Google displays an unverified-app warning on the consent screen unless you complete lightweight **Brand Verification** (which requires proving ownership of your domain in [Google Search Console](https://search.google.com/search-console) — note that Google Search Console works easiest with a custom domain pointed to GitHub Pages, or URL-prefix HTML verification on `https://ddastoor.github.io/githubissuetracker/`).
+   - For personal use or small groups, you can click **Advanced → Go to GitHub Issue Tracker** once per browser/account, or complete **Google Auth Platform → Verification Center** for a clean verified badge.
+
 ## Configuring Your Client ID
 
 ### Option A: Automatic GitHub Pages Build Variable (Recommended)

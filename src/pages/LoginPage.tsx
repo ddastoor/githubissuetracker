@@ -599,7 +599,15 @@ export function LoginPage() {
       </main>
 
       <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-4 text-xs text-[var(--text-muted)]">
-        <span>Static GitHub Pages SPA — direct to GitHub &amp; Google Drive APIs</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span>Static GitHub Pages SPA — direct to GitHub &amp; Google Drive APIs</span>
+          <a
+            href="./privacy.html"
+            className="font-medium text-[var(--accent-soft-text)] hover:underline"
+          >
+            Privacy Policy
+          </a>
+        </div>
         <span data-testid="app-version">
           GitHub Issue Tracker · v{versionInfo.version} ({versionInfo.commit})
         </span>

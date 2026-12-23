@@ -263,7 +263,15 @@ export function AppShell() {
         {/* Subtle desktop footer */}
         <footer className="hidden lg:block border-t border-[var(--border-subtle)] px-8 py-3 text-xs text-[var(--text-muted)] xl:px-10">
           <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-2">
-            <span>GitHub Issue Tracker — GitHub is the source of truth</span>
+            <div className="flex items-center gap-3">
+              <span>GitHub Issue Tracker — GitHub is the source of truth</span>
+              <a
+                href="./privacy.html"
+                className="font-medium text-[var(--accent-soft-text)] hover:underline"
+              >
+                Privacy Policy
+              </a>
+            </div>
             <span data-testid="app-version">v{versionInfo.version}</span>
           </div>
         </footer>

@@ -1244,16 +1244,22 @@ export function SettingsPage() {
               <dd className="font-mono">{versionInfo.commit}</dd>
             </div>
             <div>
-              <dt className="text-xs text-[var(--text-muted)]">Source repository</dt>
-              <dd>
+              <dt className="text-xs text-[var(--text-muted)]">Source &amp; Privacy</dt>
+              <dd className="flex flex-wrap items-center gap-3">
                 <a
                   href="https://github.com/ddastoor/githubissuetracker"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-[var(--accent-soft-text)] underline"
                 >
-                  ddastoor/githubissuetracker
+                  GitHub Repo
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+                <a
+                  href="./privacy.html"
+                  className="text-[var(--accent-soft-text)] underline"
+                >
+                  Privacy Policy
                 </a>
               </dd>
             </div>
