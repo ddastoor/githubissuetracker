@@ -27,6 +27,7 @@ import type {
   GitHubUser,
   SyncStatus,
 } from '../api/types';
+import { AttachmentPicker } from '../components/attachments/AttachmentPicker';
 import { MarkdownEditor } from '../components/common/MarkdownEditor';
 import { MarkdownRenderer } from '../components/common/MarkdownRenderer';
 import { SyncStatusBadge } from '../components/common/SyncStatusBadge';
@@ -34,6 +35,7 @@ import { LabelPill } from '../components/issues/LabelPill';
 import { useAuth } from '../context/AuthContext';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
+import { uploadAttachmentToGitHub } from '../services/attachmentUploader';
 import {
   buildRepoMetaCacheKey,
   canEditComment,
@@ -41,6 +43,7 @@ import {
 } from '../services/issueService';
 import { formatRelativeDate } from '../services/repoService';
 import { clearAllCache, getCached, setCached } from '../services/storage/cacheService';
+import type { DraftAttachmentRecord } from '../services/storage/draftService';
 import type { CachedRepoMetadata } from './IssuesPage';
 
 export function IssueDetailPage() {
@@ -54,7 +57,7 @@ export function IssueDetailPage() {
 
   const { session } = useAuth();
   const { client, findRepository } = useGitHub();
-  const { recordRecentRepo } = useSettings();
+  const { settings, recordRecentRepo } = useSettings();
   const repoObj = findRepository(fullName);
 
   const [issue, setIssue] = useState<GitHubIssue | null>(null);
@@ -88,6 +91,7 @@ export function IssueDetailPage() {
 
   // Comment composer & comment inline editing
   const [newCommentBody, setNewCommentBody] = useState('');
+  const [commentAttachments, setCommentAttachments] = useState<DraftAttachmentRecord[]>([]);
   const [submittingComment, setSubmittingComment] = useState(false);
   const commentLockRef = useRef(false);
   const [editingCommentId, setEditingCommentId] = useState<number | null>(null);
@@ -329,8 +333,8 @@ export function IssueDetailPage() {
     event.preventDefault();
     if (commentLockRef.current || !client || !issue) return;
     const trimmed = newCommentBody.trim();
-    if (!trimmed) {
-      setActionError('Please enter a comment before posting.');
+    if (!trimmed && commentAttachments.length === 0) {
+      setActionError('Please enter a comment or attach an image/file before posting.');
       return;
     }
 
@@ -338,9 +342,68 @@ export function IssueDetailPage() {
     commentLockRef.current = true;
     setSubmittingComment(true);
     try {
-      const created = await client.createComment(owner, repo, issue.number, trimmed);
+      const processed: DraftAttachmentRecord[] = [];
+      for (const item of commentAttachments) {
+        if (item.status === 'uploaded' && item.uploadedMarkdown) {
+          processed.push(item);
+          continue;
+        }
+        setCommentAttachments((prev) =>
+          prev.map((a) => (a.id === item.id ? { ...a, status: 'uploading', error: undefined } : a)),
+        );
+        try {
+          const uploaded = await uploadAttachmentToGitHub(client, {
+            issueRepoFullName: fullName,
+            config: settings.attachmentConfig,
+            blob: item.blob,
+            name: item.name,
+            sha256: item.sha256,
+            isImage: item.isImage,
+          });
+          const okItem: DraftAttachmentRecord = {
+            ...item,
+            status: 'uploaded',
+            uploadedUrl: uploaded.url,
+            uploadedMarkdown: uploaded.markdown,
+            error: undefined,
+          };
+          processed.push(okItem);
+          setCommentAttachments((prev) => prev.map((a) => (a.id === item.id ? okItem : a)));
+        } catch (err) {
+          const failedItem: DraftAttachmentRecord = {
+            ...item,
+            status: 'error',
+            error: err instanceof Error ? err.message : 'Upload failed.',
+          };
+          processed.push(failedItem);
+          setCommentAttachments((prev) => prev.map((a) => (a.id === item.id ? failedItem : a)));
+        }
+      }
+
+      const failed = processed.filter((a) => a.status !== 'uploaded');
+      if (failed.length > 0) {
+        setActionError(
+          `Attachment upload failed: ${failed[0].error || 'Check permissions and try again.'}`,
+        );
+        commentLockRef.current = false;
+        setSubmittingComment(false);
+        return;
+      }
+
+      const snippets = processed
+        .map((a) => a.uploadedMarkdown)
+        .filter((md): md is string => Boolean(md));
+      const finalCommentBody =
+        snippets.length > 0
+          ? trimmed
+            ? `${trimmed}\n\n${snippets.join('\n\n')}`
+            : snippets.join('\n\n')
+          : trimmed;
+
+      const created = await client.createComment(owner, repo, issue.number, finalCommentBody);
       setComments((prev) => [...prev, created.data]);
       setNewCommentBody('');
+      setCommentAttachments([]);
       setIssue((prev) => (prev ? { ...prev, comments: prev.comments + 1 } : prev));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to post comment.');
@@ -753,6 +816,15 @@ export function IssueDetailPage() {
                     rows={4}
                     disabled={submittingComment}
                     testIdPrefix="new-comment"
+                    footerActions={
+                      <AttachmentPicker
+                        attachments={commentAttachments}
+                        onChange={setCommentAttachments}
+                        compressImages={settings.attachmentConfig.compressImages}
+                        disabled={submittingComment}
+                        testIdPrefix="comment-attachments"
+                      />
+                    }
                   />
                   <div className="flex justify-end">
                     <button

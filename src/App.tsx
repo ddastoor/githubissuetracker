@@ -3,13 +3,13 @@ import { AppShell } from './components/layout/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { GitHubProvider } from './context/GitHubContext';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
+import { DraftsPage } from './pages/DraftsPage';
 import { IssueComposerPage } from './pages/IssueComposerPage';
 import { IssueDetailPage } from './pages/IssueDetailPage';
 import { IssuesPage } from './pages/IssuesPage';
 import { LoginPage } from './pages/LoginPage';
 import { ReposPage } from './pages/ReposPage';
 import { SettingsPage } from './pages/SettingsPage';
-import { WorkspacePlaceholderPage } from './pages/WorkspacePlaceholderPage';
 
 function DefaultLandingRedirect() {
   const { settings } = useSettings();
@@ -53,15 +53,7 @@ function AuthenticatedRoutes() {
         <Route path="/repos/:owner/:repo/issues/:number" element={<IssueDetailPage />} />
         <Route path="/new" element={<IssueComposerPage />} />
         <Route path="/repos/:owner/:repo/new" element={<IssueComposerPage />} />
-        <Route
-          path="/drafts"
-          element={
-            <WorkspacePlaceholderPage
-              title="Drafts"
-              description="Manage locally saved issue drafts."
-            />
-          }
-        />
+        <Route path="/drafts" element={<DraftsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<DefaultLandingRedirect />} />
       </Route>

@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
   ChevronDown,
   ChevronUp,
   Info,
+  Save,
   Send,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import type {
   GitHubIssueType,
@@ -15,11 +17,21 @@ import type {
   GitHubMilestone,
   GitHubUser,
 } from '../api/types';
+import { AttachmentPicker } from '../components/attachments/AttachmentPicker';
 import { MarkdownEditor } from '../components/common/MarkdownEditor';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
+import { uploadAttachmentToGitHub } from '../services/attachmentUploader';
 import { buildRepoMetaCacheKey } from '../services/issueService';
 import { clearAllCache, getCached, setCached } from '../services/storage/cacheService';
+import {
+  createDraftId,
+  deleteDraft,
+  getDraft,
+  saveDraft,
+  type DraftAttachmentRecord,
+  type IssueDraft,
+} from '../services/storage/draftService';
 import {
   BUILTIN_TEMPLATES,
   discoverRepoTemplates,
@@ -29,9 +41,18 @@ import type { CachedRepoMetadata } from './IssuesPage';
 
 export function IssueComposerPage() {
   const params = useParams<{ owner?: string; repo?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { client, repositories, findRepository } = useGitHub();
   const { settings, recordRecentRepo } = useSettings();
+
+  const urlDraftId = searchParams.get('draft');
+  const [draftId, setDraftId] = useState<string>(() => urlDraftId || createDraftId());
+  const [draftCreatedAt, setDraftCreatedAt] = useState<number>(() => Date.now());
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const [draftWarning, setDraftWarning] = useState<string | null>(null);
+  const [restoredDraft, setRestoredDraft] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const initialRepo =
     params.owner && params.repo
@@ -46,6 +67,8 @@ export function IssueComposerPage() {
   const [selectedAssignees, setSelectedAssignees] = useState<string[]>([]);
   const [selectedMilestone, setSelectedMilestone] = useState<number | null>(null);
   const [selectedIssueType, setSelectedIssueType] = useState<string>('');
+  const [attachments, setAttachments] = useState<DraftAttachmentRecord[]>([]);
+  const [compressImages, setCompressImages] = useState(settings.attachmentConfig.compressImages);
   const [showMetadata, setShowMetadata] = useState(false);
 
   const [repoTemplates, setRepoTemplates] = useState<IssueTemplate[]>([]);
@@ -55,17 +78,60 @@ export function IssueComposerPage() {
   const [issueTypes, setIssueTypes] = useState<GitHubIssueType[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [submitStatus, setSubmitStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const submitLockRef = useRef(false);
+  const isHydratingDraftRef = useRef(Boolean(urlDraftId));
+  const ownAutosavedDraftIdRef = useRef<string | null>(null);
 
-  // Sync repo if route params or default repo become available
+  // Restore saved draft when ?draft=<id> is provided (skipping self-triggered autosave URL sync)
   useEffect(() => {
+    if (!urlDraftId) {
+      isHydratingDraftRef.current = false;
+      return;
+    }
+    if (ownAutosavedDraftIdRef.current === urlDraftId) {
+      isHydratingDraftRef.current = false;
+      return;
+    }
+    let cancelled = false;
+    isHydratingDraftRef.current = true;
+
+    void (async () => {
+      const existing = await getDraft(urlDraftId);
+      if (cancelled) return;
+      if (existing) {
+        setDraftId(existing.id);
+        setDraftCreatedAt(existing.createdAt);
+        setDraftSavedAt(existing.updatedAt);
+        if (existing.repoFullName) setSelectedRepo(existing.repoFullName);
+        setTitle(existing.title);
+        setBody(existing.body);
+        setSelectedTemplateId(existing.templateId);
+        setSelectedLabels(existing.labels);
+        setSelectedAssignees(existing.assignees);
+        setSelectedMilestone(existing.milestone);
+        setSelectedIssueType(existing.issueType);
+        setAttachments(existing.attachments);
+        setRestoredDraft(true);
+      }
+      isHydratingDraftRef.current = false;
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [urlDraftId]);
+
+  // Sync repo if route params or default repo become available (when not restoring a draft)
+  useEffect(() => {
+    if (urlDraftId) return;
     if (params.owner && params.repo) {
       setSelectedRepo(`${params.owner}/${params.repo}`);
     } else if (!selectedRepo && (settings.defaultRepo || repositories[0]?.full_name)) {
       setSelectedRepo(settings.defaultRepo || repositories[0].full_name);
     }
-  }, [params.owner, params.repo, settings.defaultRepo, repositories, selectedRepo]);
+  }, [urlDraftId, params.owner, params.repo, settings.defaultRepo, repositories, selectedRepo]);
 
   const [owner, repo] = useMemo(() => {
     const parts = selectedRepo.split('/');
@@ -111,7 +177,7 @@ export function IssueComposerPage() {
           milestones: milestonesRes.data,
         });
       } catch {
-        // Non-fatal: issue creation still works with manual fields
+        // Non-fatal
       }
 
       if (activeRepoObj?.owner.type === 'Organization') {
@@ -128,6 +194,93 @@ export function IssueComposerPage() {
 
     return () => controller.abort();
   }, [client, owner, repo, activeRepoObj?.owner.type, recordRecentRepo]);
+
+  const hasDraftContent =
+    title.trim().length > 0 ||
+    body.trim().length > 0 ||
+    attachments.length > 0 ||
+    selectedLabels.length > 0 ||
+    selectedAssignees.length > 0 ||
+    selectedMilestone !== null;
+
+  const buildCurrentDraft = useCallback(
+    (overrideAttachments?: DraftAttachmentRecord[]): IssueDraft => ({
+      id: draftId,
+      repoFullName: selectedRepo,
+      title,
+      body,
+      templateId: selectedTemplateId,
+      labels: selectedLabels,
+      assignees: selectedAssignees,
+      milestone: selectedMilestone,
+      issueType: selectedIssueType,
+      attachments: overrideAttachments ?? attachments,
+      createdAt: draftCreatedAt,
+      updatedAt: Date.now(),
+    }),
+    [
+      draftId,
+      selectedRepo,
+      title,
+      body,
+      selectedTemplateId,
+      selectedLabels,
+      selectedAssignees,
+      selectedMilestone,
+      selectedIssueType,
+      attachments,
+      draftCreatedAt,
+    ],
+  );
+
+  // Automatic debounced draft save (600ms) into IndexedDB (§11)
+  useEffect(() => {
+    if (isHydratingDraftRef.current || submitting || !hasDraftContent) return;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const res = await saveDraft(buildCurrentDraft());
+        setDraftSavedAt(Date.now());
+        setDraftWarning(res.warning);
+        if (!urlDraftId) {
+          ownAutosavedDraftIdRef.current = draftId;
+          setSearchParams({ draft: draftId }, { replace: true });
+        }
+      })();
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [hasDraftContent, submitting, buildCurrentDraft, urlDraftId, draftId, setSearchParams]);
+
+  async function handleManualSaveDraft() {
+    if (!hasDraftContent) {
+      setError('Enter a title, description, or attach a file before saving a draft.');
+      return;
+    }
+    const res = await saveDraft(buildCurrentDraft());
+    setDraftSavedAt(Date.now());
+    setDraftWarning(res.warning);
+    if (!urlDraftId) {
+      setSearchParams({ draft: draftId }, { replace: true });
+    }
+  }
+
+  async function handleDiscardDraft() {
+    await deleteDraft(draftId);
+    setConfirmDiscard(false);
+    setTitle('');
+    setBody('');
+    setSelectedTemplateId('');
+    setSelectedLabels([]);
+    setSelectedAssignees([]);
+    setSelectedMilestone(null);
+    setSelectedIssueType('');
+    setAttachments([]);
+    setDraftSavedAt(null);
+    setRestoredDraft(false);
+    const freshId = createDraftId();
+    setDraftId(freshId);
+    setDraftCreatedAt(Date.now());
+    setSearchParams({}, { replace: true });
+  }
 
   const allTemplates = useMemo(
     () => [...repoTemplates, ...BUILTIN_TEMPLATES],
@@ -170,6 +323,61 @@ export function IssueComposerPage() {
     );
   }
 
+  const uploadSingleAttachment = useCallback(
+    async (
+      item: DraftAttachmentRecord,
+      targetRepoFullName: string,
+    ): Promise<DraftAttachmentRecord> => {
+      if (!client) throw new Error('Not signed in.');
+      if (item.status === 'uploaded' && item.uploadedMarkdown && item.uploadedUrl) {
+        return item;
+      }
+
+      setAttachments((prev) =>
+        prev.map((a) => (a.id === item.id ? { ...a, status: 'uploading', error: undefined } : a)),
+      );
+
+      try {
+        const res = await uploadAttachmentToGitHub(client, {
+          issueRepoFullName: targetRepoFullName,
+          config: settings.attachmentConfig,
+          blob: item.blob,
+          name: item.name,
+          sha256: item.sha256,
+          isImage: item.isImage,
+        });
+        const updated: DraftAttachmentRecord = {
+          ...item,
+          status: 'uploaded',
+          uploadedUrl: res.url,
+          uploadedMarkdown: res.markdown,
+          error: undefined,
+        };
+        setAttachments((prev) => prev.map((a) => (a.id === item.id ? updated : a)));
+        return updated;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Upload failed.';
+        const failed: DraftAttachmentRecord = {
+          ...item,
+          status: 'error',
+          error: msg,
+        };
+        setAttachments((prev) => prev.map((a) => (a.id === item.id ? failed : a)));
+        return failed;
+      }
+    },
+    [client, settings.attachmentConfig],
+  );
+
+  async function handleRetrySingleAttachment(id: string) {
+    const target = attachments.find((a) => a.id === id);
+    if (!target || !selectedRepo) return;
+    setError(null);
+    const updated = await uploadSingleAttachment(target, selectedRepo);
+    const nextList = attachments.map((a) => (a.id === id ? updated : a));
+    await saveDraft(buildCurrentDraft(nextList));
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (submitLockRef.current) return;
@@ -193,21 +401,71 @@ export function IssueComposerPage() {
     setSubmitting(true);
 
     try {
-      const payload = {
+      // Step 1: Upload all pending/failed attachments and verify every upload before creating issue
+      let currentAttachments = [...attachments];
+      if (currentAttachments.length > 0) {
+        setSubmitStatus('Uploading attachments to GitHub…');
+        const processed: DraftAttachmentRecord[] = [];
+        for (const item of currentAttachments) {
+          const result = await uploadSingleAttachment(item, selectedRepo);
+          processed.push(result);
+        }
+        currentAttachments = processed;
+
+        const failedItems = currentAttachments.filter((a) => a.status !== 'uploaded');
+        if (failedItems.length > 0) {
+          // Never silently discard attachments — preserve draft and show actionable error
+          await saveDraft(buildCurrentDraft(currentAttachments));
+          setError(
+            `${failedItems.length} attachment${failedItems.length === 1 ? '' : 's'} failed to upload (${failedItems[0].error || 'upload error'}). Your draft and attachments are preserved — retry the upload or remove the failed file.`,
+          );
+          submitLockRef.current = false;
+          setSubmitting(false);
+          setSubmitStatus(null);
+          return;
+        }
+      }
+
+      // Step 2: Assemble body with verified uploaded attachment Markdown links
+      const attachmentSnippets = currentAttachments
+        .map((a) => a.uploadedMarkdown)
+        .filter((md): md is string => Boolean(md))
+        .filter((md) => !body.includes(md));
+
+      let finalBody = body.trim();
+      if (attachmentSnippets.length > 0) {
+        finalBody = finalBody
+          ? `${finalBody}\n\n### Attachments\n\n${attachmentSnippets.join('\n\n')}`
+          : attachmentSnippets.join('\n\n');
+      }
+
+      // Step 3: Create issue on GitHub
+      setSubmitStatus('Creating issue on GitHub…');
+      const created = await client.createIssue(owner, repo, {
         title: cleanTitle,
-        body: body.trim() || undefined,
+        body: finalBody || undefined,
         labels: selectedLabels.length > 0 ? selectedLabels : undefined,
         assignees: selectedAssignees.length > 0 ? selectedAssignees : undefined,
         milestone: selectedMilestone ?? undefined,
         type: selectedIssueType || undefined,
-      };
-      const created = await client.createIssue(owner, repo, payload);
+      });
+
+      // Step 4: Delete draft ONLY after GitHub confirms creation
+      await deleteDraft(draftId);
       await clearAllCache();
       navigate(`/repos/${owner}/${repo}/issues/${created.data.number}`, { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to create issue on GitHub.');
+      // Preserve draft safely on submission failure
+      await saveDraft(buildCurrentDraft());
+      setDraftSavedAt(Date.now());
+      setError(
+        err instanceof Error
+          ? `${err.message} Your local draft has been preserved.`
+          : 'Unable to create issue on GitHub. Your local draft has been preserved.',
+      );
       submitLockRef.current = false;
       setSubmitting(false);
+      setSubmitStatus(null);
     }
   }
 
@@ -216,6 +474,15 @@ export function IssueComposerPage() {
     selectedAssignees.length +
     (selectedMilestone ? 1 : 0) +
     (selectedIssueType ? 1 : 0);
+
+  const attachmentTargetSummary =
+    settings.attachmentConfig.mode === 'central-repo'
+      ? settings.attachmentConfig.centralRepo
+        ? `Uploads via GitHub Contents API to ${settings.attachmentConfig.centralRepo} (${settings.attachmentConfig.branchName})`
+        : 'Central attachments repo not set — configure in Settings'
+      : selectedRepo
+        ? `Uploads via GitHub Contents API to ${selectedRepo} (${settings.attachmentConfig.branchName} branch)`
+        : 'Select a repository to upload attachments';
 
   return (
     <div className="space-y-4">
@@ -227,14 +494,52 @@ export function IssueComposerPage() {
           <ArrowLeft className="h-4 w-4" aria-hidden="true" />
           <span>{owner && repo ? `${owner}/${repo}` : 'Repositories'}</span>
         </Link>
+
+        {draftSavedAt && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span
+              data-testid="draft-status-badge"
+              className="rounded-full border border-[var(--warning-border)] bg-[var(--warning-soft)] px-2.5 py-1 font-medium text-[var(--warning)]"
+            >
+              Local Draft · Saved{' '}
+              {new Date(draftSavedAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </span>
+          </div>
+        )}
       </div>
 
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">New Issue</h1>
         <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
-          Capture a bug, feature, or coding-agent task quickly and publish straight to GitHub.
+          Capture a bug, feature, or coding-agent task quickly. Unfinished work autosaves locally.
         </p>
       </div>
+
+      {restoredDraft && (
+        <div
+          role="status"
+          data-testid="draft-restored-banner"
+          className="flex items-start gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--accent-soft)] p-3 text-xs text-[var(--accent-soft-text)]"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Restored local draft (not yet published on GitHub). Submit when ready to create the
+            issue.
+          </span>
+        </div>
+      )}
+
+      {draftWarning && (
+        <div
+          role="status"
+          className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-xs text-[var(--warning)]"
+        >
+          {draftWarning}
+        </div>
+      )}
 
       {error && (
         <div
@@ -285,7 +590,10 @@ export function IssueComposerPage() {
           </div>
 
           <div>
-            <label htmlFor="composer-template" className="flex items-center gap-1.5 text-sm font-medium">
+            <label
+              htmlFor="composer-template"
+              className="flex items-center gap-1.5 text-sm font-medium"
+            >
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
               Template (optional)
             </label>
@@ -325,7 +633,10 @@ export function IssueComposerPage() {
             data-testid="yaml-form-notice"
             className="flex items-start gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3 text-xs text-[var(--text-secondary)]"
           >
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+            <Info
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-primary)]"
+              aria-hidden="true"
+            />
             <span>
               This repository template is a GitHub YAML Issue Form. Its sections have been expanded
               into a structured Markdown scaffold; GitHub&apos;s native required-field validations
@@ -354,7 +665,7 @@ export function IssueComposerPage() {
           />
         </div>
 
-        {/* Markdown Editor */}
+        {/* Markdown Editor with Attachment Tray */}
         <MarkdownEditor
           id="composer-body"
           label="Description"
@@ -362,6 +673,18 @@ export function IssueComposerPage() {
           onChange={setBody}
           disabled={submitting}
           testIdPrefix="composer-body"
+          footerActions={
+            <AttachmentPicker
+              attachments={attachments}
+              onChange={setAttachments}
+              compressImages={compressImages}
+              onToggleCompress={setCompressImages}
+              disabled={submitting}
+              onRetryItem={(id) => void handleRetrySingleAttachment(id)}
+              targetSummary={attachmentTargetSummary}
+              testIdPrefix="composer-attachments"
+            />
+          }
         />
 
         {/* Collapsible Metadata Controls */}
@@ -388,7 +711,10 @@ export function IssueComposerPage() {
             <div className="border-t border-[var(--border-subtle)] p-3.5 space-y-4">
               {issueTypes.length > 0 && (
                 <div>
-                  <label htmlFor="composer-issue-type" className="block text-xs font-medium text-[var(--text-secondary)]">
+                  <label
+                    htmlFor="composer-issue-type"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
                     Issue type
                   </label>
                   <select
@@ -413,7 +739,9 @@ export function IssueComposerPage() {
                   Labels
                 </span>
                 {labels.length === 0 ? (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">No labels loaded for this repository.</p>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    No labels loaded for this repository.
+                  </p>
                 ) : (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {labels.map((label) => {
@@ -444,7 +772,9 @@ export function IssueComposerPage() {
                   Assignees
                 </span>
                 {assignees.length === 0 ? (
-                  <p className="mt-1 text-xs text-[var(--text-muted)]">No assignable users loaded.</p>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">
+                    No assignable users loaded.
+                  </p>
                 ) : (
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
                     {assignees.map((user) => {
@@ -471,7 +801,10 @@ export function IssueComposerPage() {
               </div>
 
               <div>
-                <label htmlFor="composer-milestone" className="block text-xs font-medium text-[var(--text-secondary)]">
+                <label
+                  htmlFor="composer-milestone"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
                   Milestone
                 </label>
                 <select
@@ -495,23 +828,71 @@ export function IssueComposerPage() {
           )}
         </div>
 
-        {/* Submit Row */}
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-          <Link
-            to={owner && repo ? `/repos/${owner}/${repo}/issues` : '/repos'}
-            className="touch-btn inline-flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          >
-            Cancel
-          </Link>
-          <button
-            type="submit"
-            disabled={submitting}
-            data-testid="composer-submit-button"
-            className="touch-btn inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
-          >
-            <Send className="h-4 w-4" aria-hidden="true" />
-            {submitting ? 'Creating issue…' : 'Create Issue'}
-          </button>
+        {/* Action Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={submitting || !hasDraftContent}
+              data-testid="save-draft-button"
+              onClick={() => void handleManualSaveDraft()}
+              className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              Save draft
+            </button>
+
+            {draftSavedAt && !confirmDiscard && (
+              <button
+                type="button"
+                disabled={submitting}
+                data-testid="discard-draft-button"
+                onClick={() => setConfirmDiscard(true)}
+                className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Discard
+              </button>
+            )}
+
+            {confirmDiscard && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="confirm-discard-draft-button"
+                  onClick={() => void handleDiscardDraft()}
+                  className="touch-btn rounded-xl bg-[var(--danger)] px-3 text-xs font-semibold text-white"
+                >
+                  Confirm discard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDiscard(false)}
+                  className="touch-btn rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 text-xs"
+                >
+                  Keep
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              to={owner && repo ? `/repos/${owner}/${repo}/issues` : '/repos'}
+              className="touch-btn inline-flex items-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] px-4 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+            >
+              Cancel
+            </Link>
+            <button
+              type="submit"
+              disabled={submitting}
+              data-testid="composer-submit-button"
+              className="touch-btn inline-flex items-center gap-2 rounded-xl bg-[var(--accent-primary)] px-5 text-sm font-semibold text-[var(--accent-contrast)] hover:bg-[var(--accent-primary-hover)] disabled:opacity-60"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              {submitStatus || (submitting ? 'Creating issue…' : 'Create Issue')}
+            </button>
+          </div>
         </div>
       </form>
     </div>

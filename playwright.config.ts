@@ -77,7 +77,7 @@ export default defineConfig({
   webServer: {
     command: `npm run preview -- --port ${port}`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 30_000,
   },
 });
