@@ -26,6 +26,7 @@ import {
   type GoogleTokenSession,
   type GoogleUserProfile,
 } from '../services/googleAuthService';
+import { isNativeAndroid } from '../services/nativeBridge';
 import {
   deleteVaultFile,
   GoogleDriveError,
@@ -255,7 +256,7 @@ export function GoogleSyncProvider({ children }: { children: ReactNode }) {
       }
 
       const clientId = latestRef.current.configuredClientId.trim();
-      if (!clientId) {
+      if (!clientId && !isNativeAndroid()) {
         setStatus('reconnect_needed');
         setSyncError('Google OAuth Client ID is not configured.');
         return null;
@@ -392,7 +393,7 @@ export function GoogleSyncProvider({ children }: { children: ReactNode }) {
       }
 
       const clientId = (opts?.clientIdOverride ?? getConfiguredGoogleClientId()).trim();
-      if (!clientId) {
+      if (!clientId && !isNativeAndroid()) {
         setSyncError(
           'Google OAuth Client ID is not configured yet. Follow the setup guide or paste your Client ID below.',
         );

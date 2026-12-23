@@ -1,8 +1,9 @@
 const DB_NAME = 'github-issue-tracker-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORE_CACHE = 'cache';
 export const STORE_DRAFTS = 'drafts';
+export const STORE_PENDING_SHARES = 'pendingShares';
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -29,6 +30,10 @@ export function openAppDb(): Promise<IDBDatabase | null> {
           const drafts = db.createObjectStore(STORE_DRAFTS, { keyPath: 'id' });
           drafts.createIndex('by_repo', 'repoFullName', { unique: false });
           drafts.createIndex('by_updated', 'updatedAt', { unique: false });
+        }
+        if (!db.objectStoreNames.contains(STORE_PENDING_SHARES)) {
+          const shares = db.createObjectStore(STORE_PENDING_SHARES, { keyPath: 'id' });
+          shares.createIndex('by_received', 'receivedAt', { unique: false });
         }
       };
 

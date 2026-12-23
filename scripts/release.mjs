@@ -20,11 +20,13 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
 const rootDir = resolve(import.meta.dirname, '..');
 const pkgPath = resolve(rootDir, 'package.json');
 const lockPath = resolve(rootDir, 'package-lock.json');
+const androidGradlePath = resolve(rootDir, 'android', 'app', 'build.gradle');
 
 function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, {
@@ -46,6 +48,7 @@ function parseArgs(argv) {
     else if (arg === '--notes-file') parsed.notesFile = argv[++i];
     else if (arg === '--commit-message') parsed.commitMessage = argv[++i];
     else if (arg === '--skip-bump') parsed.skipBump = true;
+    else if (arg === '--skip-apk') parsed.skipApk = true;
     else if (arg === '--dry-run') parsed.dryRun = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -62,6 +65,12 @@ function computeNextVersion(current, bump) {
   throw new Error(`Unsupported --bump value: ${bump} (use patch, minor, or major)`);
 }
 
+function computeVersionCode(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) throw new Error(`Invalid SemVer for Android versionCode: ${version}`);
+  return Number(match[1]) * 10000 + Number(match[2]) * 100 + Number(match[3]);
+}
+
 function updatePackageVersion(newVersion) {
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
   pkg.version = newVersion;
@@ -74,6 +83,14 @@ function updatePackageVersion(newVersion) {
       lock.packages[''].version = newVersion;
     }
     writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
+  }
+
+  if (existsSync(androidGradlePath)) {
+    const code = computeVersionCode(newVersion);
+    let gradle = readFileSync(androidGradlePath, 'utf-8');
+    gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${code}`);
+    gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${newVersion}"`);
+    writeFileSync(androidGradlePath, gradle);
   }
 }
 
@@ -109,6 +126,9 @@ function main() {
   // 4. Determine target version
   const originalPkgContent = readFileSync(pkgPath, 'utf-8');
   const originalLockContent = existsSync(lockPath) ? readFileSync(lockPath, 'utf-8') : null;
+  const originalGradleContent = existsSync(androidGradlePath)
+    ? readFileSync(androidGradlePath, 'utf-8')
+    : null;
   const currentVersion = JSON.parse(originalPkgContent).version;
   const targetVersion = args.skipBump
     ? args.version || currentVersion
@@ -159,6 +179,9 @@ function main() {
     if (originalLockContent !== null) {
       writeFileSync(lockPath, originalLockContent);
     }
+    if (originalGradleContent !== null) {
+      writeFileSync(androidGradlePath, originalGradleContent);
+    }
     throw err;
   }
 
@@ -167,6 +190,9 @@ function main() {
     writeFileSync(pkgPath, originalPkgContent);
     if (originalLockContent !== null) {
       writeFileSync(lockPath, originalLockContent);
+    }
+    if (originalGradleContent !== null) {
+      writeFileSync(androidGradlePath, originalGradleContent);
     }
     return;
   }
@@ -214,6 +240,29 @@ function main() {
     throw new Error(
       `Post-release version mismatch: package.json=${finalPkgVersion}, GitHub Release=${verified.tagName}`,
     );
+  }
+
+  // 12. Build & attach signed Android APK if local signing env & Android project are available
+  const signingEnvExists =
+    Boolean(process.env.ANDROID_KEYSTORE_FILE) ||
+    existsSync(resolve(homedir(), '.android-keys', 'githubissuetracker-signing.env'));
+  if (!args.skipApk && existsSync(androidGradlePath) && signingEnvExists) {
+    console.log(`\nBuilding and attaching signed Android APK for ${tag}...`);
+    run('npm', ['run', 'android:build:release']);
+    const apkPath = resolve(
+      rootDir,
+      'android',
+      'app',
+      'build',
+      'outputs',
+      'apk',
+      'release',
+      `github-issue-tracker-${tag}.apk`,
+    );
+    if (existsSync(apkPath)) {
+      run('gh', ['release', 'upload', tag, apkPath, '--clobber']);
+      console.log(`Uploaded Android APK to release ${tag}: github-issue-tracker-${tag}.apk`);
+    }
   }
 
   console.log(`\nRelease ${verified.tagName} verified successfully!`);

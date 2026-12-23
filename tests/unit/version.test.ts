@@ -28,4 +28,18 @@ describe('version synchronization', () => {
     expect(isValidSemver('v0.1.0')).toBe(false);
     expect(isValidSemver('1.2')).toBe(false);
   });
+
+  it('keeps Android build.gradle versionName and versionCode synced with package.json', () => {
+    const pkg = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'package.json'), 'utf-8'),
+    ) as { version: string };
+    const gradle = readFileSync(
+      resolve(process.cwd(), 'android', 'app', 'build.gradle'),
+      'utf-8',
+    );
+    const [major, minor, patch] = pkg.version.split('.').map(Number);
+    const expectedCode = major * 10000 + minor * 100 + patch;
+    expect(gradle).toContain(`versionName "${pkg.version}"`);
+    expect(gradle).toContain(`versionCode ${expectedCode}`);
+  });
 });

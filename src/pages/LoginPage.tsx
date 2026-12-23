@@ -10,6 +10,7 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  Share2,
   ShieldCheck,
   Unlock,
 } from 'lucide-react';
@@ -18,6 +19,8 @@ import { getVersionInfo } from '../config/version';
 import { useAuth } from '../context/AuthContext';
 import { useGoogleSync } from '../context/GoogleSyncContext';
 import { useSettings } from '../context/SettingsContext';
+import { useShareReceive } from '../context/ShareReceiveContext';
+import { isNativeAndroid } from '../services/nativeBridge';
 
 function GoogleGIcon() {
   return (
@@ -57,7 +60,9 @@ export function LoginPage() {
     completeFirstTimePatSetup,
     clearSyncError,
   } = useGoogleSync();
+  const { pendingShare } = useShareReceive();
   const versionInfo = getVersionInfo();
+  const nativeAndroid = isNativeAndroid();
 
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
@@ -99,7 +104,7 @@ export function LoginPage() {
   async function handleGoogleSignIn() {
     setError(null);
     clearSyncError();
-    if (!configuredClientId) {
+    if (!configuredClientId && !nativeAndroid) {
       setShowClientIdConfig(true);
       return;
     }
@@ -232,6 +237,24 @@ export function LoginPage() {
                 and phone via private Google Drive App Data — or sign in locally with a GitHub PAT.
               </p>
             </div>
+
+            {pendingShare && (
+              <div
+                role="status"
+                data-testid="login-pending-share-banner"
+                className="mb-4 flex items-start gap-2.5 rounded-xl border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)] p-3 text-sm text-[var(--accent-soft-text)]"
+              >
+                <Share2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  <strong>
+                    {pendingShare.files.length > 0
+                      ? `${pendingShare.files.length} shared file${pendingShare.files.length === 1 ? '' : 's'} queued`
+                      : 'Shared content queued'}
+                  </strong>{' '}
+                  — sign in below to choose a repository and attach it to a new or existing issue.
+                </span>
+              </div>
+            )}
 
             {combinedError && (
               <div

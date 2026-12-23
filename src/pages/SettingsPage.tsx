@@ -5,6 +5,7 @@ import {
   Cloud,
   CloudOff,
   Database,
+  Download,
   ExternalLink,
   KeyRound,
   Lock,
@@ -30,7 +31,9 @@ import { useAuth } from '../context/AuthContext';
 import { useGitHub } from '../context/GitHubContext';
 import { useGoogleSync } from '../context/GoogleSyncContext';
 import { useSettings } from '../context/SettingsContext';
+import { checkForApkUpdate, type ApkUpdateInfo } from '../services/apkUpdateService';
 import { formatBytes } from '../services/imageOptimizer';
+import { isNativeAndroid } from '../services/nativeBridge';
 import {
   clearAllCache,
   getCacheStats,
@@ -89,6 +92,10 @@ export function SettingsPage() {
   // Google Sync & Vault Encryption local UI state
   const [showClientIdInput, setShowClientIdInput] = useState(false);
   const [clientIdDraft, setClientIdDraft] = useState(configuredClientId);
+  const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateCheckNote, setUpdateCheckNote] = useState<string | null>(null);
+  const nativeAndroid = isNativeAndroid();
   const [encryptionFormMode, setEncryptionFormMode] = useState<'none' | 'enable' | 'change'>(
     'none',
   );
@@ -140,12 +147,28 @@ export function SettingsPage() {
   async function handleConnectGoogle() {
     setVaultFormError(null);
     clearSyncError();
-    if (!configuredClientId) {
+    if (!configuredClientId && !nativeAndroid) {
       setClientIdDraft('');
       setShowClientIdInput(true);
       return;
     }
     await signInWithGoogle();
+  }
+
+  async function handleCheckApkUpdate() {
+    setCheckingUpdate(true);
+    setUpdateCheckNote(null);
+    try {
+      const info = await checkForApkUpdate(versionInfo.version, { force: true });
+      setApkUpdate(info);
+      setUpdateCheckNote(
+        info
+          ? `New version ${info.tagName} is available.`
+          : `You are running the latest version (v${versionInfo.version}).`,
+      );
+    } finally {
+      setCheckingUpdate(false);
+    }
   }
 
   async function handleSaveClientId(event: FormEvent) {
@@ -1264,6 +1287,43 @@ export function SettingsPage() {
               </dd>
             </div>
           </dl>
+
+          {nativeAndroid && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs">
+              <div className="space-y-0.5">
+                <div className="font-medium text-[var(--text-primary)]">Android APK Updates</div>
+                <div className="text-[var(--text-secondary)]">
+                  {updateCheckNote || 'Check GitHub Releases for a newer signed Android APK.'}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {apkUpdate && (
+                  <a
+                    href={apkUpdate.apkDownloadUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="touch-btn inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-primary)] px-3 text-xs font-semibold text-[var(--accent-contrast)]"
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Download {apkUpdate.tagName}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  disabled={checkingUpdate}
+                  onClick={() => void handleCheckApkUpdate()}
+                  data-testid="settings-check-apk-update"
+                  className="touch-btn inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-60"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  />
+                  {checkingUpdate ? 'Checking…' : 'Check for update'}
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       </div>
     </div>

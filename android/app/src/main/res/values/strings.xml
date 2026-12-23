@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GH Issues</string>
+    <string name="title_activity_main">GH Issues</string>
+    <string name="package_name">io.github.ddastoor.issuetracker</string>
+    <string name="custom_url_scheme">io.github.ddastoor.issuetracker</string>
+</resources>

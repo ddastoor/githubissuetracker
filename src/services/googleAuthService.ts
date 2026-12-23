@@ -4,6 +4,7 @@ import {
   GOOGLE_OAUTH_SCOPES,
   STORAGE_KEYS,
 } from '../config/constants';
+import { authorizeNativeAndroidGoogle, isNativeAndroid } from './nativeBridge';
 
 export interface GoogleUserProfile {
   sub: string;
@@ -131,6 +132,53 @@ export async function requestGoogleAccessToken(options: {
   prompt?: '' | 'consent' | 'select_account';
   loginHint?: string;
 }): Promise<GoogleTokenSession> {
+  // Native Android APK uses Google Play Services AuthorizationClient (no WebView popup!)
+  if (isNativeAndroid()) {
+    try {
+      const nativeResult = await authorizeNativeAndroidGoogle();
+      const grantedList = Array.isArray(nativeResult.grantedScopes)
+        ? nativeResult.grantedScopes
+        : [];
+      const scopeString = grantedList.join(' ') || GOOGLE_OAUTH_SCOPES;
+      if (!nativeResult.accessToken) {
+        throw new GoogleAuthError('unknown', 'Google did not return an access token.');
+      }
+      if (grantedList.length > 0 && !grantedList.includes(GOOGLE_DRIVE_APPDATA_SCOPE)) {
+        throw new GoogleAuthError(
+          'missing_drive_scope',
+          'Google Drive App Data permission was not granted. Please tap Continue with Google again and allow configuration data access in Google Drive.',
+        );
+      }
+      const expiresInSec =
+        typeof nativeResult.expiresIn === 'number' && nativeResult.expiresIn > 0
+          ? nativeResult.expiresIn
+          : 3500;
+      return {
+        accessToken: nativeResult.accessToken,
+        expiresAt: Date.now() + expiresInSec * 1000,
+        scope: scopeString,
+      };
+    } catch (err) {
+      if (err instanceof GoogleAuthError) throw err;
+      const capErr = err as { code?: string; message?: string };
+      const code = capErr?.code;
+      const msg = capErr?.message || 'Android Google sign-in could not be completed.';
+      if (code === 'popup_closed') {
+        throw new GoogleAuthError('popup_closed', msg);
+      }
+      if (code === 'missing_drive_scope') {
+        throw new GoogleAuthError('missing_drive_scope', msg);
+      }
+      if (code === 'missing_client_id') {
+        throw new GoogleAuthError('missing_client_id', msg);
+      }
+      if (code === 'network') {
+        throw new GoogleAuthError('network', msg);
+      }
+      throw new GoogleAuthError('unknown', msg);
+    }
+  }
+
   const clientId = options.clientId.trim();
   if (!clientId) {
     throw new GoogleAuthError(

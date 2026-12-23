@@ -2,7 +2,7 @@
   "name": "GitHub Issue Tracker",
   "short_name": "GH Issues",
   "description": "Fast, mobile-friendly personal GitHub Issues tracker across your repositories.",
-  "version": "0.1.0",
+  "version": "0.15.0",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -22,6 +22,35 @@
       "purpose": "any maskable"
     }
   ],
+  "share_target": {
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "files",
+          "accept": [
+            "image/*",
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".webp",
+            ".gif",
+            ".pdf",
+            ".txt",
+            ".log",
+            ".md",
+            ".json",
+            ".csv"
+          ]
+        }
+      ]
+    }
+  },
   "shortcuts": [
     {
       "name": "New Issue",

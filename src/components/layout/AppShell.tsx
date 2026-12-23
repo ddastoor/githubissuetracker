@@ -4,6 +4,7 @@ import {
   CircleDot,
   Cloud,
   CloudOff,
+  Download,
   FileEdit,
   FolderGit2,
   LogOut,
@@ -11,11 +12,14 @@ import {
   RefreshCw,
   Settings,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { getVersionInfo } from '../../config/version';
 import { useAuth } from '../../context/AuthContext';
 import { useGoogleSync } from '../../context/GoogleSyncContext';
 import { useSettings } from '../../context/SettingsContext';
+import { checkForApkUpdate, type ApkUpdateInfo } from '../../services/apkUpdateService';
+import { isNativeAndroid } from '../../services/nativeBridge';
 import { QuickRepoSwitcher } from '../repos/QuickRepoSwitcher';
 
 export function AppShell() {
@@ -27,6 +31,8 @@ export function AppShell() {
   const [isOffline, setIsOffline] = useState(
     typeof navigator !== 'undefined' ? !navigator.onLine : false,
   );
+  const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [dismissedUpdateBanner, setDismissedUpdateBanner] = useState(false);
 
   useEffect(() => {
     const onOffline = () => setIsOffline(true);
@@ -38,6 +44,17 @@ export function AppShell() {
       window.removeEventListener('online', onOnline);
     };
   }, []);
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    const controller = new AbortController();
+    void checkForApkUpdate(versionInfo.version, { signal: controller.signal }).then((info) => {
+      if (!controller.signal.aborted && info) {
+        setApkUpdate(info);
+      }
+    });
+    return () => controller.abort();
+  }, [versionInfo.version]);
 
   const activeRepo = useMemo(() => {
     const match = /^\/repos\/([^/]+)\/([^/]+)/.exec(location.pathname);
@@ -211,7 +228,10 @@ export function AppShell() {
       {/* Main Column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 lg:hidden">
+        <header
+          className="sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 lg:hidden"
+          style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}
+        >
           <QuickRepoSwitcher activeRepo={activeRepo} compact />
           <div className="flex shrink-0 items-center gap-1.5">
             {googleStatus === 'reconnect_needed' && (
@@ -253,6 +273,39 @@ export function AppShell() {
           >
             <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span>You are offline — showing cached data where available; drafts save locally.</span>
+          </div>
+        )}
+
+        {apkUpdate && !dismissedUpdateBanner && (
+          <div
+            role="status"
+            data-testid="apk-update-banner"
+            className="flex items-center justify-between gap-2 border-b border-[var(--accent-primary)]/30 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent-soft-text)]"
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate font-medium">
+                Update {apkUpdate.tagName} available for Android
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <a
+                href={apkUpdate.apkDownloadUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-lg bg-[var(--accent-primary)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-contrast)]"
+              >
+                Download APK
+              </a>
+              <button
+                type="button"
+                onClick={() => setDismissedUpdateBanner(true)}
+                aria-label="Dismiss update banner"
+                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--bg-surface)]/40"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         )}
 

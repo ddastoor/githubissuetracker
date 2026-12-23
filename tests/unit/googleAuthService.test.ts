@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getConfiguredGoogleClientId, GOOGLE_GIS_SCRIPT_URL } from '../../src/config/constants';
+import * as nativeBridge from '../../src/services/nativeBridge';
 import {
   clearGoogleProfileHint,
   fetchGoogleUserProfile,
@@ -232,5 +233,34 @@ describe('googleAuthService', () => {
     expect(getConfiguredGoogleClientId()).toBe('custom-client-id.apps.googleusercontent.com');
     saveGoogleClientIdOverride('');
     expect(getConfiguredGoogleClientId()).toBe('');
+  });
+
+  it('uses NativeGoogleAuth on Android APK without requiring a Web Client ID and checks drive.appdata scope', async () => {
+    vi.spyOn(nativeBridge, 'isNativeAndroid').mockReturnValue(true);
+    vi.spyOn(nativeBridge, 'authorizeNativeAndroidGoogle').mockResolvedValueOnce({
+      accessToken: 'ya29.android-native-token',
+      grantedScopes: ['openid', 'email', 'https://www.googleapis.com/auth/drive.appdata'],
+      expiresIn: 3500,
+    });
+
+    const session = await requestGoogleAccessToken({ clientId: '' });
+    expect(session.accessToken).toBe('ya29.android-native-token');
+    expect(session.scope).toContain('drive.appdata');
+
+    vi.spyOn(nativeBridge, 'authorizeNativeAndroidGoogle').mockResolvedValueOnce({
+      accessToken: 'ya29.no-drive',
+      grantedScopes: ['openid', 'email'],
+    });
+    await expect(requestGoogleAccessToken({ clientId: '' })).rejects.toMatchObject({
+      code: 'missing_drive_scope',
+    });
+
+    vi.spyOn(nativeBridge, 'authorizeNativeAndroidGoogle').mockRejectedValueOnce({
+      code: 'popup_closed',
+      message: 'Cancelled by user',
+    });
+    await expect(requestGoogleAccessToken({ clientId: '' })).rejects.toMatchObject({
+      code: 'popup_closed',
+    });
   });
 });

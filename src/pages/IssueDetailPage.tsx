@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
   AlertTriangle,
@@ -38,11 +38,18 @@ import { useAuth } from '../context/AuthContext';
 import { useGitHub } from '../context/GitHubContext';
 import { useSettings } from '../context/SettingsContext';
 import {
+  ATTACHMENT_URI_PREFIX,
   processAttachmentFiles,
   removeAttachmentReferenceFromMarkdown,
   resolveInlineAttachmentsInMarkdown,
 } from '../services/attachmentProcessor';
 import { uploadAttachmentToGitHub } from '../services/attachmentUploader';
+import {
+  buildSharedTextSnippet,
+  deletePendingShare,
+  getPendingShareById,
+  pendingShareFilesToFiles,
+} from '../services/shareQueueService';
 import {
   buildRepoMetaCacheKey,
   canEditComment,
@@ -68,7 +75,10 @@ export function IssueDetailPage() {
   const { session } = useAuth();
   const { client, findRepository } = useGitHub();
   const { settings, recordRecentRepo } = useSettings();
+  const location = useLocation();
+  const navigate = useNavigate();
   const repoObj = findRepository(fullName);
+  const consumedShareNonceRef = useRef<number | null>(null);
 
   const [issue, setIssue] = useState<GitHubIssue | null>(null);
   const [comments, setComments] = useState<GitHubComment[]>([]);
@@ -154,6 +164,74 @@ export function IssueDetailPage() {
     void loadIssueAndComments();
     return () => abortRef.current?.abort();
   }, [loadIssueAndComments]);
+
+  // Consume incoming shared screenshots handed off from ShareReceiveModal ("Open in Editor")
+  useEffect(() => {
+    if (!issue) return;
+    const state = location.state as {
+      incomingShareId?: string;
+      incomingShareMode?: 'comment' | 'edit-body';
+      incomingShareNote?: string;
+      incomingShareNonce?: number;
+    } | null;
+    if (!state?.incomingShareId || !state.incomingShareMode) return;
+    const nonce = state.incomingShareNonce ?? 0;
+    if (consumedShareNonceRef.current === nonce) return;
+    consumedShareNonceRef.current = nonce;
+
+    let cancelled = false;
+    void (async () => {
+      const share = await getPendingShareById(state.incomingShareId!);
+      if (cancelled || !share) return;
+
+      const rawFiles = pendingShareFilesToFiles(share.files);
+      const processed = await processAttachmentFiles(rawFiles, [], {
+        compressImages: settings.attachmentConfig.compressImages,
+        fromClipboard: true,
+      });
+      if (cancelled) return;
+
+      if (processed.errors.length > 0) {
+        setActionError(processed.errors.join(' '));
+      }
+
+      const inlineImages = processed.added
+        .filter((att) => att.isImage)
+        .map((att) => `![${att.name}](${ATTACHMENT_URI_PREFIX}${att.id})`)
+        .join('\n\n');
+
+      if (state.incomingShareMode === 'edit-body') {
+        const sharedText = buildSharedTextSnippet(share);
+        const addition = [sharedText, inlineImages].filter(Boolean).join('\n\n');
+        const baseBody = (issue.body ?? '').trimEnd();
+        const combined = baseBody && addition ? `${baseBody}\n\n${addition}` : baseBody || addition;
+        setConflictIssue(null);
+        setEditTitle(issue.title);
+        setEditBody(combined);
+        setEditAttachments(processed.added);
+        setEditOpenedUpdatedAt(issue.updated_at);
+        setEditingIssue(true);
+      } else {
+        const note = (state.incomingShareNote ?? buildSharedTextSnippet(share)).trim();
+        const combined = [note, inlineImages].filter(Boolean).join('\n\n');
+        setNewCommentBody((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${combined}` : combined));
+        setCommentAttachments((prev) => [...prev, ...processed.added]);
+      }
+
+      await deletePendingShare(share.id);
+      navigate(location.pathname, { replace: true, state: null });
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    issue,
+    location.pathname,
+    location.state,
+    navigate,
+    settings.attachmentConfig.compressImages,
+  ]);
 
   // Load repo metadata (labels, assignees, milestones, org issue types)
   useEffect(() => {
