@@ -1,11 +1,12 @@
 export const GITHUB_API_BASE = 'https://api.github.com';
 export const GITHUB_API_VERSION = '2022-11-28';
 
+export const GOOGLE_DRIVE_APPDATA_SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 export const GOOGLE_OAUTH_SCOPES = [
   'openid',
   'email',
   'profile',
-  'https://www.googleapis.com/auth/drive.appdata',
+  GOOGLE_DRIVE_APPDATA_SCOPE,
 ].join(' ');
 export const GOOGLE_DRIVE_VAULT_FILENAME = 'githubissuetracker-vault-v1.json';
 export const GOOGLE_GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';

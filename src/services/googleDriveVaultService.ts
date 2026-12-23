@@ -63,6 +63,13 @@ async function mapDriveError(response: Response): Promise<GoogleDriveError> {
         403,
       );
     }
+    if (/insufficient.*scope/i.test(detail)) {
+      return new GoogleDriveError(
+        'forbidden',
+        'Google Drive App Data scope was not granted. Click "Continue with Google" again and tick the checkbox for "See, create, and delete its own configuration data in your Google Drive" (and confirm drive.appdata is added in Google Auth Platform → Data Access).',
+        403,
+      );
+    }
     return new GoogleDriveError(
       'forbidden',
       detail

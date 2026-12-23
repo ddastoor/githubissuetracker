@@ -37,6 +37,11 @@ interface Window {
       oauth2?: {
         initTokenClient: (config: GoogleTokenClientConfig) => GoogleTokenClient;
         revoke?: (token: string, done?: () => void) => void;
+        hasGrantedAllScopes?: (
+          tokenResponse: GoogleTokenResponse,
+          firstScope: string,
+          ...restScopes: string[]
+        ) => boolean;
       };
     };
   };

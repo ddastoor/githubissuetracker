@@ -110,6 +110,16 @@ describe('googleAuthService', () => {
       code: 'unknown',
     });
 
+    // Missing drive.appdata scope (granular permission checkbox left unchecked)
+    makeFailingGis({
+      access_token: 'ya29.scopeless',
+      expires_in: 3600,
+      scope: 'openid email profile',
+    });
+    await expect(requestGoogleAccessToken({ clientId: 'cid' })).rejects.toMatchObject({
+      code: 'missing_drive_scope',
+    });
+
     installMockGis({
       initTokenClient: (config) => ({
         requestAccessToken: () => config.error_callback?.({ type: 'popup_closed' }),

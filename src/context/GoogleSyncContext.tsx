@@ -135,6 +135,7 @@ export function GoogleSyncProvider({ children }: { children: ReactNode }) {
   const vaultFileIdRef = useRef<string | null>(null);
   const vaultPassphraseRef = useRef<string | null>(null);
   const pendingEncryptedEnvelopeRef = useRef<EncryptedCloudVaultEnvelope | null>(null);
+  const forceConsentNextRef = useRef<boolean>(false);
   const syncInFlightRef = useRef<boolean>(false);
   const debounceTimerRef = useRef<number | null>(null);
   const prevAuthStatusRef = useRef(authStatus);
@@ -402,11 +403,26 @@ export function GoogleSyncProvider({ children }: { children: ReactNode }) {
       setStatus('connecting');
 
       try {
+        let shouldForceConsent = forceConsentNextRef.current;
+        try {
+          if (window.sessionStorage.getItem('git_google_force_consent') === '1') {
+            shouldForceConsent = true;
+          }
+        } catch {
+          // Ignore storage restrictions
+        }
+
         const tokenSession = await requestGoogleAccessToken({
           clientId,
-          prompt: opts?.prompt ?? 'select_account',
+          prompt: opts?.prompt ?? (shouldForceConsent ? 'consent' : 'select_account'),
           loginHint: latestRef.current.profile?.email,
         });
+        forceConsentNextRef.current = false;
+        try {
+          window.sessionStorage.removeItem('git_google_force_consent');
+        } catch {
+          // Ignore
+        }
         googleTokenRef.current = tokenSession;
 
         const userProfile = await fetchGoogleUserProfile(tokenSession.accessToken);
@@ -416,6 +432,17 @@ export function GoogleSyncProvider({ children }: { children: ReactNode }) {
         setStatus('syncing');
         await syncWithAccessToken(tokenSession.accessToken);
       } catch (err) {
+        if (
+          (err instanceof GoogleAuthError && err.code === 'missing_drive_scope') ||
+          (err instanceof GoogleDriveError && err.code === 'forbidden' && /scope/i.test(err.message))
+        ) {
+          forceConsentNextRef.current = true;
+          try {
+            window.sessionStorage.setItem('git_google_force_consent', '1');
+          } catch {
+            // Ignore
+          }
+        }
         if (err instanceof GoogleAuthError && err.code === 'popup_closed') {
           setSyncError(err.message);
           setStatus(latestRef.current.profile ? 'reconnect_needed' : 'disconnected');

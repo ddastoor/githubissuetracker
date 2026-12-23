@@ -50,7 +50,7 @@ Because GitHub Issue Tracker requests **only non-sensitive scopes** (`openid`, `
    - **User support email**: your Gmail address
    - **Application home page**: `https://ddastoor.github.io/githubissuetracker/`
    - **Application privacy policy link**: `https://ddastoor.github.io/githubissuetracker/privacy.html`
-   - **Authorized domains**: `github.io` (or your custom domain if configured on GitHub Pages)
+   - **Authorized domains**: `ddastoor.github.io` (your exact GitHub Pages subdomain, or your custom domain if configured)
    - Click **Save**.
 2. **Verify Scopes (Google Auth Platform → Data Access)**:
    - Confirm only `openid`, `email`, `profile`, and `https://www.googleapis.com/auth/drive.appdata` are listed under **Non-sensitive scopes**.

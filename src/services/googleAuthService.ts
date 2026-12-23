@@ -1,4 +1,5 @@
 import {
+  GOOGLE_DRIVE_APPDATA_SCOPE,
   GOOGLE_GIS_SCRIPT_URL,
   GOOGLE_OAUTH_SCOPES,
   STORAGE_KEYS,
@@ -23,6 +24,7 @@ export class GoogleAuthError extends Error {
     | 'script_load_failed'
     | 'popup_closed'
     | 'access_denied'
+    | 'missing_drive_scope'
     | 'interaction_required'
     | 'network'
     | 'unknown';
@@ -32,6 +34,22 @@ export class GoogleAuthError extends Error {
     this.name = 'GoogleAuthError';
     this.code = code;
   }
+}
+
+export function hasGrantedDriveAppDataScope(response: { scope?: string }): boolean {
+  const oauth2 = typeof window !== 'undefined' ? window.google?.accounts?.oauth2 : undefined;
+  if (oauth2?.hasGrantedAllScopes) {
+    try {
+      return oauth2.hasGrantedAllScopes(response, GOOGLE_DRIVE_APPDATA_SCOPE);
+    } catch {
+      // Fall through to string check
+    }
+  }
+  if (!response.scope) return false;
+  return response.scope
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .includes(GOOGLE_DRIVE_APPDATA_SCOPE);
 }
 
 let gisLoadPromise: Promise<void> | null = null;
@@ -181,6 +199,17 @@ export async function requestGoogleAccessToken(options: {
           if (!response.access_token) {
             finishError(
               new GoogleAuthError('unknown', 'Google did not return an access token.'),
+            );
+            return;
+          }
+
+          if (!hasGrantedDriveAppDataScope(response)) {
+            void revokeGoogleToken(response.access_token);
+            finishError(
+              new GoogleAuthError(
+                'missing_drive_scope',
+                'Google Drive App Data permission was not granted. Click "Continue with Google" again and check the box for "See, create, and delete its own configuration data in your Google Drive" (also ensure drive.appdata is added under Google Auth Platform → Data Access).',
+              ),
             );
             return;
           }
